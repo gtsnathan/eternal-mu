@@ -333,6 +333,9 @@ for (const m of Object.values(MOBS)) {
   else if (L >= 30) m.drops.push(['box_prata', .01], ['box_bronze', .006]);
   else m.drops.push(['box_bronze', .012]);
 }
+// 0.49: monstros mais resistentes (demoram mais para cair). Comuns 2x a vida, chefes 1,5x. O painel admin ainda multiplica por cima.
+export const MOB_HP_MULT = 2, BOSS_HP_MULT = 1.5;
+for (const m of Object.values(MOBS)) m.hp = Math.round(m.hp * (m.boss ? BOSS_HP_MULT : MOB_HP_MULT));
 export type SkillKind = 'spin' | 'dash' | 'splash' | 'multi' | 'summon' | 'curse' | 'buff' | 'heal' | 'drain' | 'spirits' | 'cone' | 'chain' | 'wave' | 'meteor' | 'nova' | 'twister' | 'teleport';
 export interface Skill { desc?: string; lvl?: number; slow?: number; buff?: 'atk' | 'def'; heal?: number; curse?: number; n: number; name: string; kind: SkillKind; mana: number; cd: number; mult: number; radius?: number; range?: number; count?: number; pet?: string; color?: string; ms?: number; arc?: number }
 export interface ClassDef {
