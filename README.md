@@ -1,6 +1,6 @@
-# Eternal MU · versão 0.33
+# Eternal MU · versão 0.49
 
-MMORPG 2D em pixel art com servidor autoritativo em Cloudflare Workers, Durable Objects (um por mapa) e D1.
+MMORPG em 3D (Three.js) com servidor autoritativo em Cloudflare Workers, Durable Objects (um por mapa) e D1.
 
 ## Publicar
 
@@ -60,11 +60,16 @@ O painel edita taxas de XP, moedas, drops e joias, cada monstro, as chances das 
 - `shared/world.ts`: mapas, NPCs, portais e áreas de monstros
 - `server/worker.ts`: contas, sessões e personagens
 - `server/room.ts`: simulação de cada mapa (movimento, combate, IA, loja, chat, salvamento)
-- `client/art.ts`: pixel art gerada por código
-- `client/main.ts`: telas, HUD, controles e renderização
+- `client/r3d.ts`: mundo em 3D (Three.js): chão, paredes, objetos, personagens, monstros, itens, efeitos, luz e câmera
+- `client/art.ts`: pixel art gerada por código (texturas do chão, ícones, retratos do HUD e cores dos monstros)
+- `client/main.ts`: telas, HUD, controles, rede e a camada 2D por cima do 3D (nomes, barras, números e clima)
 - `migrations/`: esquema do banco
 
 Depois de alterar `client/` ou `shared/`, rode `npm run build`.
+
+## Novidades da 0.49
+
+O jogo passou para 3D: o mundo, os personagens, os monstros e os efeitos são desenhados com Three.js. O servidor, as contas e os itens não mudaram. A roda do mouse aproxima e afasta a câmera.
 
 ## Novidades da 0.13
 
@@ -90,7 +95,7 @@ Da 0.1: cadastro e login, sessões com expiração, sair de todos os dispositivo
 
 Diferenças em relação à especificação:
 
-- Motor próprio em Canvas 2D no lugar de Phaser 3, e DOM simples no lugar de React.
+- Three.js (3D) com uma camada de Canvas 2D por cima no lugar de Phaser 3, e DOM simples no lugar de React.
 - Senhas com PBKDF2-SHA256 (100 mil iterações, o máximo do Workers) no lugar de Argon2id.
 - Sprites em 4 direções.
 
