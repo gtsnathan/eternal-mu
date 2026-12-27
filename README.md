@@ -1,4 +1,4 @@
-# Eternal MU · versão 0.55
+# Eternal MU · versão 0.56
 
 MMORPG em 3D (Three.js) com servidor autoritativo em Cloudflare Workers, Durable Objects (um por mapa) e D1.
 
@@ -66,6 +66,11 @@ O painel edita taxas de XP, moedas, drops e joias, cada monstro, as chances das 
 - `migrations/`: esquema do banco
 
 Depois de alterar `client/` ou `shared/`, rode `npm run build`.
+
+## Novidades da 0.56
+
+- Moedas no chão em pilhas de ouro; poções, joias, baús e materiais em 3D com brilho.
+- Lobos, cães, colossos, grifo, sapo, ente, dragões e diabretes refeitos, com olhos grandes no estilo da gelatina.
 
 ## Novidades da 0.55
 

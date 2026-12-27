@@ -92,6 +92,7 @@ export function groundAt(px: number, py: number) {
 // ---------- utilidades de geometria ----------
 const BOX = new THREE.BoxGeometry(1, 1, 1), CYL = new THREE.CylinderGeometry(1, 1, 1, 8), CYL12 = new THREE.CylinderGeometry(1, 1, 1, 14);
 const CONE = new THREE.ConeGeometry(1, 1, 7), SPH = new THREE.IcosahedronGeometry(1, 1), SPH0 = new THREE.IcosahedronGeometry(1, 0);
+const OCT = new THREE.OctahedronGeometry(1, 0), COIN = new THREE.CylinderGeometry(1, 1, 1, 18);
 const DOD = new THREE.DodecahedronGeometry(1, 0), PRISM = new THREE.CylinderGeometry(1, 1, 1, 3), FRUST = new THREE.CylinderGeometry(0.55, 1, 1, 8);
 /** Versões arredondadas e mais lisas, usadas nos personagens e monstros (o cenário continua com as simples, mais leves). */
 const RBOX = new RoundedBoxGeometry(1, 1, 1, 2, .24), RCYL = new THREE.CylinderGeometry(1, 1, 1, 14), RCONE = new THREE.ConeGeometry(1, 1, 12), RSPH = new THREE.IcosahedronGeometry(1, 3), RSPH0 = new THREE.IcosahedronGeometry(1, 2), RFRUST = new THREE.CylinderGeometry(0.55, 1, 1, 14);
@@ -101,7 +102,7 @@ let roundOn = false;
 /** Bichos (lobos, aranhas, dragões, golens): caixas bem arredondadas, quase cápsulas, para o corpo parecer orgânico. */
 const SBOX = new RoundedBoxGeometry(1, 1, 1, 2, .42), SOFT = new Map<THREE.BufferGeometry, THREE.BufferGeometry>([[BOX, SBOX]]); let softOn = false;
 const TOR = new THREE.TorusGeometry(1, 0.13, 6, 22), HALF = new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-const sharedGeo = new Set<THREE.BufferGeometry>([BOX, CYL, CYL12, CONE, SPH, SPH0, DOD, PRISM, FRUST, TOR, HALF, RBOX, RCYL, RCONE, RSPH, RSPH0, RFRUST, SBOX]);
+const sharedGeo = new Set<THREE.BufferGeometry>([OCT, COIN, BOX, CYL, CYL12, CONE, SPH, SPH0, DOD, PRISM, FRUST, TOR, HALF, RBOX, RCYL, RCONE, RSPH, RSPH0, RFRUST, SBOX]);
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), C = new THREE.Color();
 type GL = THREE.BufferGeometry[];
 /** Copia uma forma já posicionada e colorida (cor por vértice) para juntar tudo num só desenho. */
@@ -374,7 +375,7 @@ function portal(x: number, y: number, P: Pal, s: GL, g: GL) {
 interface Mdl {
   g: THREE.Group; body: THREE.Object3D; legs: THREE.Object3D[]; arms: THREE.Object3D[]; head: THREE.Object3D | null; wings: THREE.Object3D[];
   mats: THREE.MeshLambertMaterial[]; geos: THREE.BufferGeometry[]; shadow: THREE.Mesh; h: number; hover: number; quad?: boolean; float?: boolean;
-  smooth?: boolean; spin?: boolean; ring?: THREE.Mesh; sparks?: THREE.Sprite[]; pup?: MD.Puppet; atkT?: number; atkClip?: string; sig?: string; yaw?: number; lx?: number; lz?: number; die?: number; k?: string; pet?: Mdl; px?: number; pz?: number; spr?: THREE.Sprite; beam?: THREE.Mesh; glowC?: string | null; arch?: string; wb?: boolean; fly?: boolean; ghost?: boolean;
+  smooth?: boolean; beastV2?: boolean; spin?: boolean; gold?: boolean; ring?: THREE.Mesh; sparks?: THREE.Sprite[]; pup?: MD.Puppet; atkT?: number; atkClip?: string; sig?: string; yaw?: number; lx?: number; lz?: number; die?: number; k?: string; pet?: Mdl; px?: number; pz?: number; spr?: THREE.Sprite; beam?: THREE.Mesh; glowC?: string | null; arch?: string; wb?: boolean; fly?: boolean; ghost?: boolean;
 }
 const SHADOW_T = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!, gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(.6, 'rgba(0,0,0,.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return t; })();
 const SHADOW_M = new THREE.MeshBasicMaterial({ map: SHADOW_T, transparent: true, depthWrite: false });
@@ -386,6 +387,17 @@ function newMdl(): Mdl {
 }
 function lam(md: Mdl, col: string, glowy = false): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ color: col, flatShading: !roundOn }); if (glowy) { m.emissive.set(col); m.emissiveIntensity = .9; (m as any).userData.glow = 1; } md.mats.push(m); return m;
+}
+/** Material com brilho de luz (ouro, vidro, pedras): reflexo branco por cima da cor. */
+function shiny(md: Mdl, col: string, glow = 0, opacity = 1): THREE.MeshPhongMaterial {
+  const m = new THREE.MeshPhongMaterial({ color: col, shininess: 90, specular: new THREE.Color('#ffffff'), flatShading: false, transparent: opacity < 1, opacity }); if (glow) { m.emissive.set(col); m.emissiveIntensity = glow; } md.mats.push(m as any); return m;
+}
+/** Olhos grandes e expressivos, no estilo da gelatina: branco, íris colorida, pupila e reflexo. */
+function cuteEyes(md: Mdl, parent: THREE.Object3D, x: number, y: number, z: number, r: number, iris: string, glow = false, angry = false) {
+  const wh = shiny(md, '#f6f8ff', .05), ir = glow ? shiny(md, iris, .9) : shiny(md, iris, .15), pu = shiny(md, '#0e1018'), hi = shiny(md, '#ffffff', 1);
+  for (const sx of [-1, 1]) { const e = new THREE.Group(); e.position.set(sx * x, y, z); e.rotation.y = sx * .25; parent.add(e);
+    mesh(md, RSPH, wh, e, 0, 0, 0, r, r * 1.1, r * .7); mesh(md, RSPH, ir, e, 0, 0, r * .45, r * .62, r * .68, r * .35); mesh(md, RSPH, pu, e, 0, 0, r * .62, r * .32, r * .38, r * .2); mesh(md, RSPH, hi, e, -r * .25, r * .3, r * .72, r * .14, r * .14, r * .08);
+    if (angry) mesh(md, RBOX, shiny(md, '#1a1418'), e, 0, r * 1.05, r * .2, r * 1.5, r * .3, r * .4, 0, 0, sx * -.45); }
 }
 function mesh(md: Mdl, geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0) {
   if (roundOn) geo = (softOn && SOFT.get(geo)) || (ROUND.get(geo) ?? geo);
@@ -592,12 +604,44 @@ function dropModel(md: Mdl, d: (typeof ITEMS)[string]): boolean {
     case 'wings': { const tmp = newMdl(); addWings(tmp, d.key); for (const w of tmp.wings) w.scale.setScalar(.45); const r = tmp.body.children[0]; if (r) { r.position.set(0, 0, 0); G.add(r); } md.mats.push(...tmp.mats); md.geos.push(...tmp.geos); break; }
     case 'ring': mesh(md, TOR, lam(md, '#e0b44a'), G, 0, 0, 0, .2, .2, .2, Math.PI / 2 - .4); mesh(md, SPH, gem(d.blade ?? '#7fe3ff'), G, 0, .2, 0, .08, .08, .08); break;
     case 'amulet': mesh(md, TOR, lam(md, '#e0b44a'), G, 0, .15, 0, .22, .22, .4); mesh(md, SPH, gem(d.blade ?? '#ff6a8a'), G, 0, -.1, 0, .11, .13, .07); break;
-    case 'potion': { const c = d.mana ? '#3a7aff' : '#ff3a4a'; mesh(md, SPH, gem(c), G, 0, -.05, 0, .2, .2, .2); mesh(md, CYL, lam(md, '#d8e8f0'), G, 0, .2, 0, .07, .16, .07); mesh(md, CYL, lam(md, '#8a5a32'), G, 0, .3, 0, .08, .06, .08); break; }
-    case 'jewel': mesh(md, SPH0, gem(d.blade ?? '#8affd8'), G, 0, 0, 0, .18, .28, .18); mesh(md, SPH0, lam(md, '#ffffff', true), G, 0, 0, 0, .09, .14, .09); break;
-    case 'box': { mesh(md, BOX, lam(md, '#7a4e2a'), G, 0, -.05, 0, .5, .3, .34); mesh(md, HALF, lam(md, d.blade ?? '#8a5a32'), G, 0, .1, 0, .25, .14, .17); mesh(md, BOX, lam(md, '#d9b24a'), G, 0, .02, .17, .08, .1, .03); break; }
+    case 'potion': { // frasco de vidro com líquido brilhando, rolha e reflexo; os maiores são mais altos e têm aro dourado
+      const c = d.mana ? '#3a7aff' : '#ff2a3a', tier = d.key.endsWith('3') ? 3 : d.key.endsWith('2') ? 2 : 1, h = .9 + tier * .12;
+      mesh(md, RSPH, shiny(md, c, .55), G, 0, -.06, 0, .17, .17 * h, .17); mesh(md, RSPH, shiny(md, '#e8f4ff', 0, .32), G, 0, -.05, 0, .21, .21 * h, .21);
+      mesh(md, RCYL, shiny(md, '#e8f4ff', 0, .45), G, 0, .2 * h, 0, .07, .16, .07); mesh(md, RCYL, lam(md, '#9a6a3a'), G, 0, .3 * h, 0, .075, .07, .075);
+      mesh(md, RSPH, shiny(md, '#ffffff', .8), G, -.08, .02, .14, .035, .06, .02);
+      if (tier > 1) mesh(md, TOR, shiny(md, '#ffd76a', .2), G, 0, .14 * h, 0, .09, .09, .09, Math.PI / 2);
+      if (tier > 2) for (const sx of [-1, 1]) mesh(md, OCT, shiny(md, '#ffd76a', .4), G, sx * .2, -.06, 0, .04, .06, .04);
+      G.scale.setScalar(1.25); break; }
+    case 'jewel': { const c = d.blade ?? '#8affd8'; mesh(md, OCT, shiny(md, c, .55), G, 0, 0, 0, .2, .32, .2); mesh(md, OCT, shiny(md, '#ffffff', 1), G, 0, 0, 0, .08, .13, .08);
+      mesh(md, TOR, shiny(md, '#ffd76a', .25), G, 0, 0, 0, .23, .23, .23, Math.PI / 2); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; mesh(md, OCT, shiny(md, c, .6), G, Math.cos(a) * .23, 0, Math.sin(a) * .23, .035, .05, .035); } break; }
+    case 'pack': { const c = d.blade ?? '#ffe08a'; mesh(md, RSPH, lam(md, '#7a4a2a'), G, 0, -.05, 0, .26, .22, .24); mesh(md, RCYL, lam(md, '#5a3418'), G, 0, .15, 0, .1, .08, .1); mesh(md, TOR, shiny(md, '#ffd76a', .2), G, 0, .17, 0, .1, .1, .14, Math.PI / 2);
+      for (let i = 0; i < 3; i++) mesh(md, OCT, shiny(md, c, .6), G, (i - 1) * .1, .28 + (i === 1 ? .05 : 0), 0, .06, .09, .06); break; }
+    case 'material': { const c = d.blade ?? '#bfe8ff';
+      if (/plume|feather/.test(d.key)) { for (const [i, r] of [[0, 0], [1, .5], [2, -.45]]) { const f = new THREE.Mesh(FEATHER, shiny(md, i ? shade(c, -20) : c, .35)); f.scale.set(.5, .55, .5); f.rotation.set(-.3, i * 1.2, r); f.position.y = -.2; G.add(f); } }
+      else if (/heart/.test(d.key)) { mesh(md, DOD, shiny(md, '#3a1a12', .1), G, 0, 0, 0, .2, .24, .2); for (let i = 0; i < 6; i++) { const a = i * 1.05; mesh(md, OCT, shiny(md, c, 1), G, Math.cos(a) * .17, Math.sin(i * 2.1) * .12, Math.sin(a) * .17, .05, .09, .05, a, 0, .5); } mesh(md, RSPH, shiny(md, '#ffd76a', 1), G, 0, 0, 0, .1, .12, .1); }
+      else if (/scale/.test(d.key)) { for (let i = 0; i < 3; i++) mesh(md, RSPH, shiny(md, c, .3), G, (i - 1) * .12, i === 1 ? .05 : 0, (i - 1) * -.03, .14, .18, .04, 0, 0, (i - 1) * .4); }
+      else if (/ticket/.test(d.key)) { mesh(md, BOX, lam(md, '#f2e6c4'), G, 0, 0, 0, .42, .26, .02); mesh(md, BOX, shiny(md, c, .5), G, 0, 0, .012, .36, .06, .01); mesh(md, RSPH, shiny(md, '#c9a44c', .3), G, .14, -.07, .015, .05, .05, .015); }
+      else { const n = /void/.test(d.key) ? 5 : 3; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; mesh(md, OCT, shiny(md, c, .55), G, i ? Math.cos(a) * .1 : 0, i ? -.06 : .02, i ? Math.sin(a) * .1 : 0, .07, i ? .16 : .24, .07, i ? Math.sin(a) * .4 : 0, 0, i ? -Math.cos(a) * .4 : 0); } }
+      G.scale.setScalar(1.5); break; }
+    case 'pet': { const c = d.tint ?? '#fff4d8'; mesh(md, RSPH, shiny(md, c, .2), G, 0, 0, 0, .18, .24, .18); mesh(md, RSPH, shiny(md, d.blade ?? '#ffd76a', .6), G, 0, .02, .17, .05, .05, .02); mesh(md, TOR, shiny(md, d.blade ?? '#ffd76a', .4), G, 0, -.08, 0, .2, .2, .2, Math.PI / 2); break; }
+    case 'box': { const c = d.blade ?? '#c9a44c'; // baú com faixas, cadeado com pedra e tampa curva
+      mesh(md, RBOX, lam(md, '#6a4222'), G, 0, -.05, 0, .5, .3, .34); mesh(md, HALF, lam(md, '#7a4e2a'), G, 0, .1, 0, .25, .14, .17, 0, 0, Math.PI / 2 * 0);
+      for (const x of [-.17, .17]) { mesh(md, BOX, shiny(md, c, .15), G, x, -.05, 0, .05, .32, .36); mesh(md, TOR, shiny(md, c, .15), G, x, .1, 0, .17, .17, .2, 0, Math.PI / 2); }
+      mesh(md, RBOX, shiny(md, '#ffd76a', .2), G, 0, .03, .18, .1, .12, .04); mesh(md, OCT, shiny(md, c, .7), G, 0, .03, .205, .03, .045, .02); break; }
     default: md.body.remove(G); md.spin = false; return false;
   }
   return true;
+}
+/** Moedas no chão: pilhas e moedas soltas de ouro, mais moedas quanto maior a quantia, com saquinho nas grandes. */
+function goldModel(md: Mdl, n: number) {
+  const G = new THREE.Group(); md.body.add(G); const au = shiny(md, '#f2c040', .25), rim = shiny(md, '#c9902a', .1), k = n < 100 ? 4 : n < 1000 ? 7 : n < 10000 ? 11 : 16;
+  let seed = n * 7 + 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const stacks = Math.min(3, 1 + (k / 6 | 0)); let used = 0;
+  for (let st = 0; st < stacks; st++) { const a = st * 2.1, x = st ? Math.cos(a) * .16 : 0, z = st ? Math.sin(a) * .16 : 0, h = Math.max(2, Math.round(k / (stacks + 1)) - st);
+    for (let i = 0; i < h; i++, used++) { const c = mesh(md, COIN, i % 3 === 2 ? rim : au, G, x + (rnd() - .5) * .02, -.32 + i * .045, z + (rnd() - .5) * .02, .1, .04, .1); c.rotation.y = rnd() * 6; } }
+  for (; used < k; used++) { const a = rnd() * 6.3, r = .18 + rnd() * .14; mesh(md, COIN, au, G, Math.cos(a) * r, -.33, Math.sin(a) * r, .1, .04, .1, rnd() * .5 - .25, 0, rnd() * .6 - .3); }
+  if (n >= 10000) { mesh(md, RSPH, lam(md, '#8a5a32'), G, -.05, -.18, -.12, .18, .16, .16); mesh(md, RCYL, lam(md, '#6a4222'), G, -.05, -.03, -.12, .07, .06, .07); mesh(md, TOR, shiny(md, '#ffd76a', .2), G, -.05, -.02, -.12, .07, .07, .09, Math.PI / 2); }
+  G.position.y = .34; G.scale.setScalar(1.3);
 }
 function press(): Mdl { const md = newMdl(); const b = md.body; mesh(md, BOX, lam(md, '#5a4a3a'), b, 0, .4, 0, 1.2, .8, .9); mesh(md, BOX, lam(md, '#8a8e9a'), b, 0, 1.2, 0, .2, 1, .2); mesh(md, BOX, lam(md, '#3a3640'), b, 0, 1.75, 0, 1.1, .16, .3); mesh(md, TOR, lam(md, '#c9a44c'), b, .7, 1.1, 0, .35, .35, .35, 0, Math.PI / 2); mesh(md, SPH0, lam(md, '#7fe3ff', true), b, 0, .95, .3, .14, .14, .14); md.h = 2; md.shadow.scale.set(1.8, 1, 1.3); return md; }
 function chestM(): Mdl { const md = newMdl(); const b = md.body; mesh(md, BOX, lam(md, '#7a4e2a'), b, 0, .3, 0, 1, .6, .66); mesh(md, HALF, lam(md, '#8a5a32'), b, 0, .6, 0, .5, .25, .33, 0, 0, 0); mesh(md, BOX, lam(md, '#d9b24a'), b, 0, .4, .34, .16, .2, .04); for (const x of [-.4, .4]) mesh(md, BOX, lam(md, '#3a3036'), b, x, .45, 0, .06, .9, .7); md.h = 1.1; md.shadow.scale.set(1.5, 1, 1.1); return md; }
@@ -642,7 +686,7 @@ function mobLook(md: Mdl, key: string, b: THREE.Object3D, cols: [string, string,
       for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; mesh(md, CONE, ice, b, Math.sin(a) * .22, .58 + (i % 2) * .03, Math.cos(a) * .22, .04, .1, .04, Math.cos(a) * .5, 0, -Math.sin(a) * .5); }
       for (const sx of [-1, 1]) { mesh(md, SPH, lam(md, '#0e1420'), b, sx * .12, .44, .37, .055, .065, .04); mesh(md, SPH0, glowM(md, '#ffffff'), b, sx * .12 + .02, .46, .405, .015, .015, .01); }
       mesh(md, BOX, lam(md, '#0e1420'), b, 0, .36, .41, .06, .015, .01); break; }
-    case 'wolf': { const ice = glowM(md, '#cdf4ff'); for (let i = 0; i < 6; i++) mesh(md, CONE, ice, b, (i % 2 ? .08 : -.08), .27, -.24 + i * .1, .03, .14 + (i % 3) * .04, .03, Math.PI);
+    case 'wolf': { if (md.beastV2) break; const ice = glowM(md, '#cdf4ff'); for (let i = 0; i < 6; i++) mesh(md, CONE, ice, b, (i % 2 ? .08 : -.08), .27, -.24 + i * .1, .03, .14 + (i % 3) * .04, .03, Math.PI);
       mesh(md, SPH, lam(md, shade(c1, 14)), b, 0, .58, .32, .2, .2, .18); if (md.head) for (const s of [-1, 1]) mesh(md, CONE, lam(md, '#f4f0e6'), md.head, s * .04, -.1, .21, .015, .05, .015, Math.PI); break; }
     case 'spider': case 'aracnia': { const big = key === 'aracnia';
       if (md.head) { const ey = glowM(md, c3); for (const [x, y] of [[-.025, .08], [.025, .08], [-.075, .06], [.075, .06], [-.045, .1], [.045, .1]]) mesh(md, SPH0, ey, md.head, x, y, .055, .018, .018, .018);
@@ -695,20 +739,26 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       if (a === 'angel') { const geo = new THREE.ShapeGeometry(wingShape(false)); md.geos.push(geo); const wm = new THREE.MeshLambertMaterial({ color: c3, side: THREE.DoubleSide, flatShading: true, emissive: new THREE.Color(c3), emissiveIntensity: .25 }); (wm as any).userData.glow = 1; md.mats.push(wm);
         const root = new THREE.Group(); root.position.set(0, .8, -.12); b.add(root); for (const s of [-1, 1]) { const p = new THREE.Group(); root.add(p); if (roundOn) { smoothWing(md, p, s, .5, false, c3, wm, 1); mergeWing(md, p, c3, c3, 1); } else { const w = new THREE.Mesh(geo, wm); w.scale.set(s * .5, .5, .5); p.add(w); } md.wings.push(p); } md.float = true; md.hover = .12; }
       break; }
-    case 'beast': case 'griffin': if (roundOn) { // corpo orgânico: tronco, peito e anca ovais, pescoço, focinho, orelhas, cauda e patas
-      md.quad = true; const furry = /wolf|hound|fenrir|beast/.test(key);
-      mesh(md, SPH, M1, b, 0, .5, -.02, .3, .27, .5); mesh(md, SPH, M1, b, 0, .55, .24, .27, .3, .26); mesh(md, SPH, M1, b, 0, .52, -.3, .25, .26, .24);
-      if (furry) mesh(md, SPH, M2, b, 0, .62, .3, .22, .22, .18); // juba/peito de pelo
-      mesh(md, CYL, M1, b, 0, .7, .38, .11, .26, .12, .7);
-      const hd = new THREE.Group(); hd.position.set(0, .78, .5); b.add(hd); md.head = hd;
-      mesh(md, SPH, M1, hd, 0, .02, 0, .16, .15, .17); mesh(md, SPH, M2, hd, 0, -.03, .15, .09, .08, .13); mesh(md, SPH0, lam(md, '#1a1418'), hd, 0, -.01, .27, .03, .025, .025);
-      for (const sx of [-1, 1]) { mesh(md, CONE, M1, hd, sx * .09, .17, -.03, .05, .13, .035, -.15, 0, sx * -.25); mesh(md, SPH0, EYE, hd, sx * .075, .05, .13, .028, .028, .018); }
-      if (furry) mesh(md, CONE, lam(md, '#f4f0e8'), hd, 0, -.08, .2, .015, .05, .015, Math.PI); // dente
-      if (key === 'pet_unicorn') { mesh(md, CONE, lam(md, '#ffe08a', true), hd, 0, .2, .12, .03, .26, .03, .55); for (let i = 0; i < 5; i++) mesh(md, SPH, lam(md, c3), b, 0, .82 - i * .05, .44 - i * .07, .07, .07, .06); }
-      const tail = new THREE.Group(); tail.position.set(0, .6, -.5); b.add(tail); if (furry) mesh(md, SPH, M2, tail, 0, .05, -.18, .08, .08, .22, -.6); else for (let i = 0; i < 3; i++) mesh(md, CYL, M2, tail, 0, i * .07, -.07 - i * .1, .035 - i * .006, .14, .035 - i * .006, -1 + i * .35);
-      md.legs = [[-.13, .26], [.13, .26], [-.13, -.28], [.13, -.28]].map(([x, z]) => { const p = new THREE.Group(); p.position.set(x, .44, z); b.add(p); mesh(md, CYL, M1, p, 0, -.1, 0, .07, .22, .08); mesh(md, CYL, M2, p, 0, -.3, 0, .05, .22, .05); mesh(md, SPH, M2, p, 0, -.42, .03, .07, .05, .08); return p; });
-      if (a === 'griffin') { const root = new THREE.Group(); root.position.set(0, .66, .05); b.add(root); for (const sx of [-1, 1]) { const p = new THREE.Group(); root.add(p); smoothWing(md, p, sx, .55, false, c2, lam(md, c2), 0); mergeWing(md, p, c2, c2, 0); md.wings.push(p); } }
-      break;
+    case 'beast': case 'griffin': if (roundOn) { // bicho fofo e encorpado: cabeçona, olhos grandes, peito peludo, patas curtas e grossas, cauda cheia
+      md.quad = true; const furry = a === 'beast', frost = /wolf|fenrir/.test(key) && key !== 'nightwolf', fire = /hound|flame|chaos|crimson/.test(key), star = /star|comet/.test(key);
+      const F1 = shiny(md, c1, emiss ? .2 : 0), F2 = shiny(md, c2), belly = shiny(md, shade(c1, 30));
+      mesh(md, RSPH, F1, b, 0, .48, -.04, .34, .3, .46); mesh(md, RSPH, belly, b, 0, .4, .08, .26, .22, .3); mesh(md, RSPH, F1, b, 0, .5, -.3, .28, .27, .26);
+      if (furry) { for (let i = 0; i < 7; i++) { const a2 = (i / 6 - .5) * 2.4; mesh(md, RCONE, belly, b, Math.sin(a2) * .2, .5 + Math.cos(a2) * .12, .3, .09, .2, .07, 1.2 + Math.cos(a2) * .3, 0, -Math.sin(a2) * .9); } mesh(md, RSPH, belly, b, 0, .55, .3, .26, .26, .2); }
+      const hd = new THREE.Group(); hd.position.set(0, .8, .42); b.add(hd); md.head = hd;
+      mesh(md, RSPH, F1, hd, 0, .03, 0, .24, .22, .23); if (a !== 'griffin') { mesh(md, RSPH, belly, hd, 0, -.07, .17, .13, .1, .14); mesh(md, RSPH, shiny(md, '#16121a'), hd, 0, -.02, .3, .045, .035, .035); }
+      for (const sx of [-1, 1]) { if (a === 'griffin') continue; mesh(md, RSPH, belly, hd, sx * .13, -.05, .12, .09, .08, .08); const ear = mesh(md, RCONE, F1, hd, sx * .14, .25, -.04, .085, .2, .06, -.2, 0, sx * -.3); mesh(md, RCONE, shiny(md, '#f0b0b8'), ear, 0, .02, .3, .55, .7, .4); }
+      cuteEyes(md, hd, .1, .08, .17, .065, frost ? '#4ac8ff' : fire ? '#ffb02a' : star ? '#c88aff' : c3 === c1 ? '#ffd76a' : c3, frost || fire || star, !!/hound|chaos|night|crimson/.test(key));
+      if (furry) for (const sx of [-1, 1]) mesh(md, RCONE, shiny(md, '#fbf6ea'), hd, sx * .05, -.14, .22, .018, .06, .018, Math.PI);
+      if (key === 'pet_unicorn') { mesh(md, RCONE, shiny(md, '#ffe08a', .6), hd, 0, .26, .1, .035, .3, .035, .5); for (let i = 0; i < 6; i++) mesh(md, RSPH, shiny(md, c3), b, 0, .98 - i * .07, .36 - i * .1, .08, .08, .07); }
+      const tail = new THREE.Group(); tail.position.set(0, .62, -.52); b.add(tail);
+      if (furry) { mesh(md, RSPH, F1, tail, 0, .1, -.12, .1, .1, .2, -.9); mesh(md, RSPH, belly, tail, 0, .22, -.24, .08, .08, .12, -1.2); } else for (let i = 0; i < 3; i++) mesh(md, RCYL, F2, tail, 0, i * .07, -.07 - i * .1, .035 - i * .006, .14, .035 - i * .006, -1 + i * .35);
+      md.legs = [[-.16, .26], [.16, .26], [-.16, -.3], [.16, -.3]].map(([x, z]) => { const p = new THREE.Group(); p.position.set(x, .4, z); b.add(p); mesh(md, RCYL, F1, p, 0, -.12, 0, .1, .26, .11); mesh(md, RSPH, F2, p, 0, -.34, .04, .11, .08, .13); for (const t of [-1, 0, 1]) mesh(md, RSPH, belly, p, t * .05, -.36, .14, .035, .03, .03); return p; });
+      if (frost) { const ice = shiny(md, '#bfeeff', .55); for (let i = 0; i < 7; i++) mesh(md, OCT, ice, b, (i % 2 ? .06 : -.06), .78 - Math.abs(i - 3) * .03, .22 - i * .11, .05, .14 + (3 - Math.abs(i - 3)) * .03, .05, -.3, 0, (i % 2 ? .3 : -.3)); mesh(md, OCT, ice, hd, 0, .22, -.02, .04, .1, .04); }
+      if (fire) { const fl = shiny(md, '#ff8a2a', 1); for (let i = 0; i < 6; i++) mesh(md, RCONE, fl, b, 0, .8 - Math.abs(i - 2.5) * .02, .2 - i * .12, .06, .18, .05, -.4); mesh(md, RCONE, fl, tail, 0, .28, -.3, .07, .22, .06, -1.1); }
+      if (star) for (let i = 0; i < 6; i++) mesh(md, OCT, shiny(md, '#fff4d8', 1), b, Math.cos(i * 1.3) * .3, .5 + Math.sin(i * 2.2) * .18, Math.sin(i * 1.3) * .4, .03, .05, .03);
+      if (a === 'griffin') { const root = new THREE.Group(); root.position.set(0, .7, .05); b.add(root); for (const sx of [-1, 1]) { const p = new THREE.Group(); root.add(p); smoothWing(md, p, sx, .6, false, c2, lam(md, c2), 0); mergeWing(md, p, c2, c2, 0); md.wings.push(p); }
+        mesh(md, RCONE, shiny(md, '#f2c040'), hd, 0, -.04, .28, .09, .22, .08, Math.PI / 2 + .35); mesh(md, RCONE, shiny(md, '#ffffff'), hd, 0, .18, -.12, .1, .22, .05, -.6); }
+      md.beastV2 = true; break;
     } else {
       md.quad = true; mesh(md, BOX, M1, b, 0, .48, 0, .32, .3, .72); const hd = new THREE.Group(); hd.position.set(0, .58, .4); b.add(hd); md.head = hd;
       mesh(md, BOX, M1, hd, 0, .04, .06, .24, .22, .26); mesh(md, BOX, M2, hd, 0, -.02, .22, .14, .12, .16); for (const s of [-1, 1]) { mesh(md, CONE, M2, hd, s * .08, .2, 0, .05, .12, .04); mesh(md, BOX, EYE, hd, s * .07, .08, .19, .04, .03, .01); }
@@ -734,7 +784,24 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       else { const rm = new THREE.MeshLambertMaterial({ color: c1, transparent: true, opacity: .8, flatShading: true }); md.mats.push(rm); mesh(md, CONE, rm, b, 0, .45, 0, .3, .8, .3, Math.PI); const hd = new THREE.Group(); hd.position.y = .82; b.add(hd); md.head = hd; mesh(md, SPH, lam(md, c2), hd, 0, .05, 0, .17, .19, .17); for (const s of [-1, 1]) mesh(md, BOX, EYE, hd, s * .06, .06, .15, .04, .03, .01);
         md.arms = [-1, 1].map(s => { const p = new THREE.Group(); p.position.set(s * .2, .68, 0); b.add(p); mesh(md, BOX, rm, p, 0, -.16, .04, .08, .34, .08); return p; }); }
       break; }
-    case 'golem': {
+    case 'golem': if (roundOn) { // colosso de rochas facetadas: ombros enormes, punhos grandes, núcleo brilhando, cristais (gelo, lava, ouro)
+      const frost = /^golem$|frost|glacius|crystal/.test(key), lava = /magma|lava|vulkan/.test(key), au = /gold/.test(key);
+      const rk = (c: string) => { const m = new THREE.MeshLambertMaterial({ color: c, flatShading: true }); md.mats.push(m); return m; };
+      const R1 = rk(frost ? '#a8c4dc' : lava ? '#54383a' : au ? '#c9a44c' : c1), R2 = rk(frost ? '#7a98b8' : lava ? '#3a2626' : au ? '#9a7a32' : c2);
+      const glow = frost ? '#7fe3ff' : lava ? '#ff6a1c' : au ? '#fff1a8' : c3, G1 = shiny(md, glow, 1), ice = shiny(md, frost ? '#d8f6ff' : lava ? '#ffb03a' : '#ffe08a', frost ? .45 : .9);
+      md.legs = [-1, 1].map(sx => { const p = new THREE.Group(); p.position.set(sx * .17, .36, 0); b.add(p); mesh(md, DOD, R2, p, 0, -.12, 0, .15, .2, .16); mesh(md, DOD, R1, p, 0, -.3, .04, .17, .1, .2); return p; });
+      mesh(md, DOD, R2, b, 0, .44, 0, .26, .16, .2); mesh(md, DOD, R1, b, 0, .7, 0, .38, .3, .3, .2, .3, 0); mesh(md, DOD, R1, b, 0, .88, -.04, .34, .2, .26, 0, .8, 0);
+      mesh(md, OCT, G1, b, 0, .7, .26, .07, .1, .05); for (const [x, y, r] of [[-.14, .62, .7], [.16, .78, -.5], [-.05, .5, .2]]) mesh(md, BOX, G1, b, x, y, .27, .012, .14, .01, 0, 0, r);
+      const hd = new THREE.Group(); hd.position.set(0, 1.04, .16); b.add(hd); md.head = hd; mesh(md, DOD, R1, hd, 0, .02, 0, .18, .15, .16); mesh(md, BOX, R2, hd, 0, .1, .13, .26, .05, .07);
+      for (const sx of [-1, 1]) { mesh(md, RSPH, G1, hd, sx * .07, .03, .15, .04, .03, .02); }
+      md.arms = [-1, 1].map(sx => { const p = new THREE.Group(); p.position.set(sx * .44, .88, 0); b.add(p);
+        mesh(md, DOD, R1, p, 0, .04, 0, .2, .18, .2); mesh(md, DOD, R2, p, 0, -.22, 0, .13, .18, .13); mesh(md, DOD, R1, p, 0, -.5, .04, .2, .2, .2, .3, .5, 0);
+        for (let i = 0; i < 3; i++) mesh(md, OCT, ice, p, sx * (.02 + i * .05), .2 + (i === 1 ? .06 : 0), -.04 + i * .04, .05, .13 + (i === 1 ? .06 : 0), .05, 0, 0, -sx * (.3 + i * .25));
+        return p; });
+      if (frost) for (let i = 0; i < 4; i++) mesh(md, OCT, ice, b, (i - 1.5) * .12, 1.04, -.18, .05, .14 + (i % 2) * .05, .05, -.4);
+      if (lava) for (let i = 0; i < 5; i++) mesh(md, RSPH, G1, b, Math.cos(i * 1.4) * .3, .55 + i * .08, Math.sin(i * 1.4) * .2 + .05, .04, .04, .04);
+      md.h = 1.15; break;
+    } else {
       md.legs = legs([[-.14, 0], [.14, 0]], .32, .19); mesh(md, BOX, M1, b, 0, .6, 0, .6, .5, .4); mesh(md, BOX, M2, b, 0, .38, 0, .44, .14, .3);
       for (const [x, y] of [[-.12, .68], [.14, .55], [0, .78]]) mesh(md, BOX, EYE, b, x, y, .2, .1, .04, .02);
       const hd = new THREE.Group(); hd.position.y = .86; b.add(hd); md.head = hd; mesh(md, BOX, M1, hd, 0, .08, .04, .24, .2, .22); for (const s of [-1, 1]) mesh(md, BOX, EYE, hd, s * .06, .1, .155, .05, .03, .01);
@@ -747,7 +814,7 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       for (const s of [-1, 1]) { mesh(md, BOX, EYE, hd, s * .07, .06, .18, .04, .03, .02); mesh(md, CONE, lam(md, c3), hd, s * .06, .14, -.06, .03, .16, .03, -.8); }
       if (key === 'hydraqueen') for (const s of [-1, 1]) { const n2 = mesh(md, BOX, M1, b, s * .2, .75, .3, .1, .4, .1, .5, 0, -s * .4); mesh(md, BOX, M1, n2, 0, .55, .1, 1.6, .5, 1.6); }
       for (let i = 0; i < 4; i++) mesh(md, BOX, M1, b, 0, .44 - i * .04, -.42 - i * .2, .2 - i * .04, .14 - i * .02, .24, .15);
-      md.legs = legs([[-.14, .22], [.14, .22], [-.14, -.22], [.14, -.22]], .3, .09);
+      md.legs = legs([[-.14, .22], [.14, .22], [-.14, -.22], [.14, -.22]], .3, roundOn ? .14 : .09); if (roundOn) for (const lg of md.legs) mesh(md, RSPH, M2, lg, 0, -.3, .04, .09, .06, .11);
       if (!/skyserpent|icewyrm/.test(key)) { const geo = new THREE.ShapeGeometry(wingShape(true)); md.geos.push(geo); const wm = new THREE.MeshLambertMaterial({ color: c2, side: THREE.DoubleSide, flatShading: true }); md.mats.push(wm); const root = new THREE.Group(); root.position.set(0, .62, .05); b.add(root); for (const s of [-1, 1]) { const p = new THREE.Group(); root.add(p); if (roundOn) { smoothWing(md, p, s, .75, true, c2, wm, 0); mergeWing(md, p, c2, c2, 0); } else { const w = new THREE.Mesh(geo, wm); w.scale.set(s * .75, .75, .75); w.castShadow = true; p.add(w); } md.wings.push(p); } }
       break; }
     case 'treant': {
@@ -755,6 +822,14 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       const hd = new THREE.Group(); hd.position.set(0, .8, .2); b.add(hd); md.head = hd; for (const s of [-1, 1]) mesh(md, BOX, EYE, hd, s * .07, 0, 0, .05, .04, .02);
       md.arms = [-1, 1].map(s => { const p = new THREE.Group(); p.position.set(s * .22, .85, 0); b.add(p); mesh(md, BOX, M1, p, s * .1, -.2, 0, .08, .45, .08, 0, 0, s * .4); mesh(md, BOX, M1, p, s * .25, -.38, .05, .05, .2, .05, 0, 0, s * .9); return p; });
       break; }
+  }
+  if (roundOn) { // 0.56: rostos com olhos grandes e brilhantes, como a gelatina
+    const ey = c3 === c1 ? '#ffd76a' : c3;
+    if (a === 'toad') { cuteEyes(md, b, .14, .66, .26, .08, '#ffd23a', false); mesh(md, RSPH, shiny(md, shade(c1, 35)), b, 0, .22, .2, .34, .2, .26); mesh(md, RBOX, shiny(md, '#2a1418'), b, 0, .4, .4, .3, .025, .04); for (let i = 0; i < 6; i++) mesh(md, RSPH, shiny(md, shade(c1, -30)), b, Math.cos(i * 1.7) * .3, .5 + Math.sin(i) * .08, Math.sin(i * 1.7) * .25 - .05, .05, .03, .05); }
+    if (a === 'treant' && md.head) { cuteEyes(md, md.head, .085, .02, .06, .075, '#c6ff7a', true, true); mesh(md, RSPH, shiny(md, '#1a1008'), md.head, 0, -.14, .07, .08, .05, .03); for (let i = 0; i < 5; i++) { const an = i / 5 * Math.PI * 2; mesh(md, RCONE, M1, b, Math.cos(an) * .2, .1, Math.sin(an) * .2, .07, .25, .07, Math.sin(an) * .9, 0, -Math.cos(an) * .9); } for (let i = 0; i < 4; i++) mesh(md, RSPH, lam(md, '#6a9a3a'), b, (i - 1.5) * .12, .9 + (i % 2) * .1, .2, .06, .04, .05); }
+    if (a === 'ghost' && md.head) cuteEyes(md, md.head, .065, .06, .12, .05, ey, true, true);
+    if (a === 'dragon' && md.head) { cuteEyes(md, md.head, .09, .08, .16, .065, ey, true, true); for (let i = 0; i < 5; i++) mesh(md, RBOX, shiny(md, shade(c2, 25)), b, 0, .3, .26 - i * .14, .22, .03, .1); }
+    if ((a === 'spider' || a === 'scarab') && md.head) mesh(md, RSPH, shiny(md, '#ffffff', 0, .35), b, .08, .5, -.2, .1, .06, .12); // reflexo na carapaça
   }
   mobLook(md, key, b, cols);
   const hh = md.quad ? h * .95 : h; b.scale.setScalar(a === 'golem' ? hh / 1.05 : a === 'treant' ? hh / 1.3 : md.quad ? hh * 1.25 : hh);
@@ -802,7 +877,7 @@ const CLASS_RIG: Record<string, { m: string; tint: string; mix: number; atk: str
   shadow_summoner: { m: 'rogue_hooded', tint: '#ffffff', mix: 0, grey: '#3a2460', atk: 'Spellcast_Shoot', cloth: [130, 195], to: '#6a3cb0' },
 };
 /** Monstros humanoides que usam os mesmos modelos (esqueletos, cavaleiros, magos, elfos), com cor e arma próprias. */
-const MOB_RIG: Record<string, { m: string; tint?: string; w?: string; wings?: string; mix?: number; noHat?: boolean }> = {
+const MOB_RIG: Record<string, { m: string; tint?: string; w?: string; wings?: string; mix?: number; noHat?: boolean; swap?: MD.Swap }> = {
   skeleton: { m: 'skel_warrior', w: 'w_sword_12' }, bonearcher: { m: 'skel_rogue', w: 'w_bow_26' }, cryptknight: { m: 'skel_warrior', tint: '#8a94b8', w: 'w_gsword_44' },
   vorgath: { m: 'skel_warrior', tint: '#6a5a84', w: 'w_gsword_56', mix: .7 }, deathknight: { m: 'skel_warrior', tint: '#5a5a78', w: 'w_gsword_210' }, wraith: { m: 'skel_rogue', tint: '#8fa8ff', w: 'w_scepter_210' },
   morthul: { m: 'skel_mage', tint: '#9affc8', w: 'w_staff_240' }, dunemummy: { m: 'skel_minion', tint: '#e0c890', w: 'w_mace_90' },
@@ -815,6 +890,8 @@ const MOB_RIG: Record<string, { m: string; tint?: string; w?: string; wings?: st
   fallenangel: { m: 'mage', tint: '#c8c0d8', w: 'w_staff_340', wings: 'wing_shadow_summoner_2' }, azrael: { m: 'mage', tint: '#8a8aa0', w: 'w_scepter_340', wings: 'wing_shadow_summoner_2' },
   boss: { m: 'mage', tint: '#bfe0ff', w: 'w_staff_26', mix: .5 }, pyromancer: { m: 'mage', tint: '#ff7a4a', w: 'w_staff_180' }, swamphag: { m: 'mage', tint: '#8ab850', w: 'w_scepter_120' },
   bloodmage: { m: 'mage', tint: '#ff4a5a', w: 'w_staff_340' }, nebulawitch: { m: 'mage', tint: '#c8a0ff', w: 'w_scepter_340' }, cosmara: { m: 'mage', tint: '#f0d8ff', w: 'w_staff_340', wings: 'wing_arcane_wizard_2' },
+  imp: { m: 'rogue_hooded', tint: '#b04030', w: 'w_sword_12', wings: 'wing_shadow_summoner_1', mix: .8, swap: { h0: 80, h1: 200, to: '#8a2a1a' } }, chaosimp: { m: 'rogue_hooded', tint: '#e0304a', w: 'w_sword_44', wings: 'wing_shadow_summoner_2', mix: .8, swap: { h0: 80, h1: 200, to: '#a01a3a' } },
+  ashdemon: { m: 'barbarian', tint: '#6a5a5a', w: 'w_axe_44', mix: .75, noHat: true, swap: { h0: 0, h1: 360, to: '#5a4a4a', grey: '#7a6a6a' } },
   nihilus: { m: 'rogue_hooded', tint: '#3a3448', w: 'w_scepter_340', mix: .8 }, voidking: { m: 'rogue_hooded', tint: '#e8e8ff', w: 'w_scepter_340' },
 };
 /** Golpe de cada tipo de arma. */
@@ -844,9 +921,10 @@ function puppetHero(look: Look): Mdl | null {
   const md = puppetMdl(p, 1.9), wt = puppetWeapon(md, p, look, cls); puppetExtras(md, p, cls); md.atkClip = cls === 'mystic_archer' || cls === 'arcane_wizard' || cls === 'shadow_summoner' ? cr.atk : ATK_OF[wt] ?? cr.atk; return md;
 }
 function puppetMob(key: string, h: number, gold: boolean): Mdl | null {
-  const r = MOB_RIG[key]; if (!r) return null; const p = MD.puppet(r.m, h, gold ? '#ffd76a' : r.tint ?? null, null, gold ? .7 : r.mix ?? .6, null, r.noHat ?? (r.m === 'mage' && (!!r.wings || key === 'boss'))); if (!p) return null;
+  const r = MOB_RIG[key]; if (!r) return null; const p = MD.puppet(r.m, h, gold ? '#ffd76a' : r.tint ?? null, null, gold ? .7 : r.mix ?? .6, r.swap ?? null, r.noHat ?? (r.m === 'mage' && (!!r.wings || key === 'boss'))); if (!p) return null;
   const md = puppetMdl(p, h), look = { hc: '#000', hs: 0, weapon: r.w ?? null } as Look, wt = puppetWeapon(md, p, look, 'dark_warrior');
   if (r.wings) { addWings(md, r.wings); md.wings.forEach(w => { if (w.parent) w.parent.position.y = h * .72; }); }
+  if (/imp|demon/.test(key) && p.head) { const hd = MD.attach(p, p.head)!; hd.scale.multiplyScalar(h / 1.9); hd.position.y += .26 / p.k; const hm = shiny(md, key === 'ashdemon' ? '#ff7a2b' : '#2a1010', key === 'ashdemon' ? .5 : 0); for (const sx of [-1, 1]) mesh(md, RCONE, hm, hd, sx * .2, .62, .05, .06, .24, .06, -.15, 0, -sx * .45); }
   if (key === 'vorgath' && p.head) { const hd = MD.attach(p, p.head)!; hd.scale.multiplyScalar(h / 1.9); hd.position.y += .26 / p.k; for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; mesh(md, CONE, lam(md, '#3a3640'), hd, Math.sin(a) * .18, .62, Math.cos(a) * .18, .04, .16, .04); } mesh(md, TOR, lam(md, '#a8843a'), hd, 0, .55, 0, .19, .19, .19, Math.PI / 2); }
   if (key === 'boss' && p.head) { const hd = MD.attach(p, p.head)!; hd.scale.multiplyScalar(h / 1.9); hd.position.y += .2 / p.k; const fr = glowM(md, '#bff4ff'); for (let i = 0; i < 7; i++) { const a = (i - 3) * .3; mesh(md, CONE, fr, hd, Math.sin(a) * .2, .7 + (i % 2 ? 0 : .04), .05, .04, .2 + (i === 3 ? .1 : 0), .04, 0, 0, -a * .5); } }
   md.atkClip = ATK_OF[wt] ?? '1H_Melee_Attack_Chop'; return md;
@@ -873,7 +951,7 @@ export interface SyncOpts { you: number; target: number; ts: number; dt: number;
 function sigOf(e: EntLike, look: Look | null) {
   if (e.k === 'p') return MD.modelsVer + '|' + JSON.stringify(look) + '|' + (e.info.wings ?? '') + '|' + (e.info.pet ?? '');
   if (e.k === 'm') return `${MOB_RIG[e.info.mob] ? MD.modelsVer : 0}|${e.info.mob}|${e.info.g ? 1 : 0}|${e.info.wb ? 1 : 0}|${e.info.h ? 1 : 0}`;
-  if (e.k === 'd') return `${e.info.key}|${e.info.rarity}|${e.info.pl}`;
+  if (e.k === 'd') return `${e.info.key}|${e.info.rarity}|${e.info.pl}|${e.info.gold ?? 0}`;
   return e.k + (e.info.mob ?? '');
 }
 /** Anjo e diabinho de estimação com os modelos prontos, pequenos, com asas, auréola ou chifres. */
@@ -904,14 +982,15 @@ function buildRaw(e: EntLike, look: Look | null): Mdl {
   }
   if (e.k === 's') { const c = e.info.mob === 'wisp' ? '#6dff9c' : '#a04dff'; return creature(e.info.mob === 'wisp' ? 'wisp' : 'shade', [c, shade(c, -40), '#ffffff'], .9, null); }
   // item caído: ícone de frente para a câmera e, se raro, um feixe de luz
-  const md = newMdl(), d = e.info.key ? ITEMS[e.info.key] : null;
-  if (!(d && dropModel(md, d))) { const sm = new THREE.SpriteMaterial({ map: tex(icon(e.info.key ?? null)), transparent: true, alphaTest: .3 }); const spr = new THREE.Sprite(sm); spr.scale.set(.85, .85, 1); md.body.add(spr); md.spr = spr; }
+  const md = newMdl(), d = e.info.key ? ITEMS[e.info.key] : null, gold = !d && (e.info.gold ?? 0) > 0;
+  if (gold) { goldModel(md, e.info.gold); md.gold = true; }
+  else if (!(d && dropModel(md, d))) { const sm = new THREE.SpriteMaterial({ map: tex(icon(e.info.key ?? null)), transparent: true, alphaTest: .3 }); const spr = new THREE.Sprite(sm); spr.scale.set(.85, .85, 1); md.body.add(spr); md.spr = spr; }
   // brilho no chão na cor da raridade (ou do +, do set, do baú), faíscas girando e feixe de luz cruzado nos melhores
   const pl = e.info.pl ?? 0, rar = e.info.rarity ?? 0, special = rar > 0 || !!d?.set || d?.kind === 'box' || d?.kind === 'jewel' || d?.kind === 'wings' || pl >= 7;
-  const col = rar ? RARITY[rar].color : d?.kind === 'box' ? d.blade! : pl >= 9 ? '#ff9de6' : pl >= 7 ? '#ffe08a' : d?.set ? '#ffd76a' : d?.kind === 'jewel' ? d.blade ?? '#8affd8' : d?.kind === 'wings' ? d.blade ?? '#bfe0ff' : '#fff4d8';
-  { const rm = new THREE.MeshBasicMaterial({ color: col, map: tex(glowSprite(col)), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: special ? .9 : .45, fog: false });
-    const ring = new THREE.Mesh(dropRingGeo, rm); ring.position.y = .03; ring.scale.setScalar(special ? 1.5 : 1); md.g.add(ring); md.ring = ring; }
-  if (special) { md.sparks = []; const n = rar >= 3 || pl >= 9 ? 6 : 4; for (let i = 0; i < n; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(glowSprite(col)), color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sp.scale.setScalar(.22); md.g.add(sp); md.sparks.push(sp); md.mats.push(sp.material as any); } }
+  const col = gold ? '#ffcf4a' : rar ? RARITY[rar].color : d?.kind === 'box' ? d.blade! : pl >= 9 ? '#ff9de6' : pl >= 7 ? '#ffe08a' : d?.set ? '#ffd76a' : d?.kind === 'jewel' ? d.blade ?? '#8affd8' : d?.kind === 'wings' ? d.blade ?? '#bfe0ff' : '#fff4d8';
+  { const rm = new THREE.MeshBasicMaterial({ color: col, map: tex(glowSprite(col)), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: special ? .9 : gold ? .7 : .45, fog: false });
+    const ring = new THREE.Mesh(dropRingGeo, rm); ring.position.y = .03; ring.scale.setScalar(special ? 1.5 : gold ? 1.2 : 1); md.g.add(ring); md.ring = ring; }
+  if (special || gold) { md.sparks = []; const n = gold ? 3 : rar >= 3 || pl >= 9 ? 6 : 4; for (let i = 0; i < n; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(glowSprite(col)), color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sp.scale.setScalar(.22); md.g.add(sp); md.sparks.push(sp); md.mats.push(sp.material as any); } }
   if (rar >= 2 || d?.set || d?.kind === 'box' || pl >= 9) {
     const bm = new THREE.MeshBasicMaterial({ color: col, map: tex(glowSprite(col)), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity: .8, fog: false });
     const beam = new THREE.Mesh(beamGeo, bm); beam.scale.set(rar === 4 ? 2.4 : 1.6, rar === 4 ? 4.4 : 2.8, 1); md.g.add(beam); md.beam = beam;
@@ -943,7 +1022,7 @@ export function syncEnts(ents: Map<number, EntLike>, o: SyncOpts) {
 }
 function animate(md: Mdl, e: EntLike, o: SyncOpts) {
   const ts = o.ts, dt = o.dt, vx = e.x - (md.lx ?? e.x), vz = e.y - (md.lz ?? e.y); md.lx = e.x; md.lz = e.y;
-  if (e.k === 'd') { md.g.position.set(e.x, 0, e.y); md.body.position.y = .55 + Math.sin(ts / 220 + e.id) * .07; if (md.spin) md.body.rotation.y = ts / 900 + e.id; md.shadow.position.set(e.x, .02, e.y); if (md.beam) { md.beam.rotation.set(0, ts / 1400, 0); (md.beam.material as THREE.MeshBasicMaterial).opacity = .55 + Math.sin(ts / 180) * .2; }
+  if (e.k === 'd') { md.g.position.set(e.x, 0, e.y); md.body.position.y = md.gold ? 0 : .55 + Math.sin(ts / 220 + e.id) * .07; if (md.spin) md.body.rotation.y = ts / 900 + e.id; md.shadow.position.set(e.x, .02, e.y); if (md.beam) { md.beam.rotation.set(0, ts / 1400, 0); (md.beam.material as THREE.MeshBasicMaterial).opacity = .55 + Math.sin(ts / 180) * .2; }
     if (md.ring) { const k = 1 + Math.sin(ts / 300 + e.id) * .08; md.ring.scale.set(md.ring.userData.s ??= md.ring.scale.x, 1, 1); md.ring.scale.setScalar(md.ring.userData.s * k); md.ring.position.set(0, .03, 0); }
     if (md.sparks) md.sparks.forEach((sp, i) => { const a = ts / 700 + i / md.sparks!.length * Math.PI * 2 + e.id, r = .45 + Math.sin(ts / 400 + i) * .08; sp.position.set(Math.cos(a) * r, .35 + ((ts / 900 + i * .37) % 1) * 1.1, Math.sin(a) * r); (sp.material as THREE.SpriteMaterial).opacity = 1 - ((ts / 900 + i * .37) % 1); });
     return; }
