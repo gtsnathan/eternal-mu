@@ -98,8 +98,10 @@ const RBOX = new RoundedBoxGeometry(1, 1, 1, 2, .24), RCYL = new THREE.CylinderG
 const ROUND = new Map<THREE.BufferGeometry, THREE.BufferGeometry>([[BOX, RBOX], [CYL, RCYL], [CONE, RCONE], [SPH, RSPH], [FRUST, RFRUST]]);
 /** Ligado enquanto um personagem é montado: troca as peças pelas arredondadas e usa sombreado liso. */
 let roundOn = false;
+/** Bichos (lobos, aranhas, dragões, golens): caixas bem arredondadas, quase cápsulas, para o corpo parecer orgânico. */
+const SBOX = new RoundedBoxGeometry(1, 1, 1, 2, .42), SOFT = new Map<THREE.BufferGeometry, THREE.BufferGeometry>([[BOX, SBOX]]); let softOn = false;
 const TOR = new THREE.TorusGeometry(1, 0.13, 6, 22), HALF = new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-const sharedGeo = new Set<THREE.BufferGeometry>([BOX, CYL, CYL12, CONE, SPH, SPH0, DOD, PRISM, FRUST, TOR, HALF, RBOX, RCYL, RCONE, RSPH, RSPH0, RFRUST]);
+const sharedGeo = new Set<THREE.BufferGeometry>([BOX, CYL, CYL12, CONE, SPH, SPH0, DOD, PRISM, FRUST, TOR, HALF, RBOX, RCYL, RCONE, RSPH, RSPH0, RFRUST, SBOX]);
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), C = new THREE.Color();
 type GL = THREE.BufferGeometry[];
 /** Copia uma forma já posicionada e colorida (cor por vértice) para juntar tudo num só desenho. */
@@ -120,6 +122,33 @@ function tex(c: Cv, keep = true) {
   let t = keep ? texCache.get(c) : undefined; if (t) return t;
   t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
   if (keep) texCache.set(c, t); return t;
+}
+
+// ---------- detalhes do chão (0.53): tufos de grama, flores, pedrinhas, cristais e brasas, em poucas chamadas de desenho ----------
+const TUFT = (() => { const parts: THREE.BufferGeometry[] = []; for (let i = 0; i < 4; i++) { const g = new THREE.ConeGeometry(.04, .36, 4, 1, true); g.translate(0, .16, 0); g.rotateZ((i - 1.5) * .28); g.rotateY(i * 1.7); g.translate(Math.cos(i * 1.7) * .05, 0, Math.sin(i * 1.7) * .05); parts.push(g.index ? g.toNonIndexed() : g); } const m = mergeGeometries(parts); parts.forEach(g => g.dispose()); return m; })();
+const PEBBLE = new THREE.DodecahedronGeometry(.09, 0), CRYST = new THREE.ConeGeometry(.07, .4, 5).translate(0, .2, 0), FLOWER = new THREE.IcosahedronGeometry(.05, 0), MOUND = new THREE.SphereGeometry(.3, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
+function decorate(m: GameMap, P: Pal) {
+  let seed = 0; for (const ch of m.id) seed = seed * 31 + ch.charCodeAt(0) | 0; const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const dens = qual >= 2 ? 1 : .5, sets = new Map<THREE.BufferGeometry, { glow: boolean; items: number[] }>(); // x, y, z, escala, giro, r, g, b
+  const add = (geo: THREE.BufferGeometry, x: number, z: number, sc: number, col: string, glow = false, y = 0) => { let st = sets.get(geo); if (!st) sets.set(geo, st = { glow, items: [] }); C.set(col); st.items.push(x, y, z, sc, rnd() * 6.3, C.r, C.g, C.b); };
+  const leaf = shade(P.leaf[1], 18), leafD = shade(P.leaf[0], 6);
+  for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) {
+    const id = j * m.w + i; if (m.solid[id]) continue; const t = m.tiles[id], x = i + .15 + rnd() * .7, z = j + .15 + rnd() * .7, q = rnd() / dens;
+    if (t === T.GRASS) { if (q < .5) add(TUFT, x, z, 1 + rnd() * .7, rnd() < .5 ? leaf : leafD); else if (q < .57) add(FLOWER, x, z, 1, ['#ff6a8a', '#ffd76a', '#b58cff', '#ffffff'][rnd() * 4 | 0], false, .12); }
+    else if (t === T.MOSS) { if (q < .42) add(TUFT, x, z, .9 + rnd() * .6, shade(P.leaf[0], -10)); else if (q < .46) add(FLOWER, x, z, 1.2, '#7dffb0', true, .1); }
+    else if (t === T.SNOW) { if (q < .09) add(MOUND, x, z, .6 + rnd() * .8, '#f2f8ff'); else if (q < .13) add(CRYST, x, z, .6 + rnd() * .6, '#bfeaff', true); }
+    else if (t === T.ICE) { if (q < .1) add(CRYST, x, z, .7 + rnd() * .8, '#8fe0ff', true); }
+    else if (t === T.ASH) { if (q < .16) add(PEBBLE, x, z, .8 + rnd(), '#3a3236'); else if (q < .22) add(FLOWER, x, z, 1, '#ff7a2b', true, .04); }
+    else if (t === T.SAND) { if (q < .1) add(PEBBLE, x, z, .7 + rnd() * .6, shade(P.rock, 10)); else if (q < .18) add(TUFT, x, z, .6, '#c9b060'); }
+    else if (t === T.STONE || t === T.DIRT || t === T.DUNGEON || t === T.MARBLE) { if (q < .14) add(PEBBLE, x, z, .6 + rnd() * .8, t === T.MARBLE ? P.marble : P.rock); }
+  }
+  for (const [geo, st] of sets) {
+    const n = st.items.length / 8; if (!n) continue;
+    const mat = st.glow ? new THREE.MeshBasicMaterial({ color: 0xffffff }) : new THREE.MeshLambertMaterial({ color: 0xffffff }); disposables.push(mat);
+    const im = new THREE.InstancedMesh(geo, mat, n); const a = st.items;
+    for (let k = 0; k < n; k++) { const o = k * 8; M4.compose(P3.set(a[o], a[o + 1], a[o + 2]), Q.setFromEuler(E.set(0, a[o + 4], 0)), S3.setScalar(a[o + 3])); im.setMatrixAt(k, M4); im.setColorAt(k, C.setRGB(a[o + 5], a[o + 6], a[o + 7])); }
+    im.receiveShadow = true; mapG.add(im); disposables.push(im);
+  }
 }
 
 // ---------- paleta de cada mundo ----------
@@ -146,7 +175,7 @@ let waterMats: { m: THREE.Material & { map: THREE.Texture | null }; frames: THRE
 let portalFx: { disc: THREE.Mesh; ring: THREE.Mesh }[] = [], trapSpikes: THREE.InstancedMesh | null = null, trapUpNow = false;
 let npcM: { m: Mdl; n: Npc }[] = [];
 let npcBuilt: { m: GameMap; npcLook: (n: Npc) => Look; ver: number } | null = null, npcTs = 0;
-const disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
+const disposables: { dispose(): void }[] = [];
 export const mapId = () => curMap?.id ?? '';
 
 export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLook: (n: Npc) => Look) {
@@ -163,6 +192,7 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
     const pl = new THREE.Mesh(geo, mat); pl.position.set(cx * CH + CH / 2, 0, cy * CH + CH / 2); pl.receiveShadow = true; mapG.add(pl);
   }
   { const g = new THREE.PlaneGeometry(m.w + 300, m.h + 300); g.rotateX(-Math.PI / 2); const mt = new THREE.MeshBasicMaterial({ color: 0x07060c }); disposables.push(g, mt); const v = new THREE.Mesh(g, mt); v.position.set(m.w / 2, -0.35, m.h / 2); mapG.add(v); }
+  if (qual > 0) decorate(m, P);
   // água, lava e nuvem: quadrados um pouco abaixo do chão, com a animação de 4 quadros do jogo
   for (const tt of [T.WATER, T.LAVA, T.CLOUD]) {
     const pos: number[] = [], uv: number[] = [], y = tt === T.CLOUD ? -0.02 : -0.06;
@@ -308,7 +338,7 @@ function lam(md: Mdl, col: string, glowy = false): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ color: col, flatShading: !roundOn }); if (glowy) { m.emissive.set(col); m.emissiveIntensity = .9; (m as any).userData.glow = 1; } md.mats.push(m); return m;
 }
 function mesh(md: Mdl, geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0) {
-  if (roundOn) geo = ROUND.get(geo) ?? geo;
+  if (roundOn) geo = (softOn && SOFT.get(geo)) || (ROUND.get(geo) ?? geo);
   const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.rotation.set(rx, ry, rz); o.castShadow = true; parent.add(o); return o;
 }
 const SKIN = '#e2b48c';
@@ -446,21 +476,43 @@ function wingShape(bat: boolean, smooth = false) {
   for (const [x, y] of tips) { const mx = (px + x) / 2, my = (py + y) / 2, k = bat ? .3 : .16; s.quadraticCurveTo(mx * (1 - k) + .3 * k, my * (1 - k) + .25 * k, x, y); px = x; py = y; }
   return s;
 }
+/** Pena: folha alongada com a ponta fina (comprimento 1 no eixo Y), usada em todas as asas de pena. */
+const FEATHER = (() => { const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.quadraticCurveTo(.16, .32, .05, 1); sh.quadraticCurveTo(-.08, .55, -.05, .1); sh.lineTo(0, 0); return new THREE.ExtrudeGeometry(sh, { depth: .012, bevelEnabled: true, bevelThickness: .006, bevelSize: .008, bevelSegments: 1, curveSegments: 5 }); })(); sharedGeo.add(FEATHER);
+/** Asa de morcego com braço, dedos e membrana; asa de pena com braço e fileiras de penas (rêmiges, secundárias e coberteiras). */
+function smoothWing(md: Mdl, p: THREE.Group, s: number, k: number, bat: boolean, tint: string, glow: THREE.Material, tier: number) {
+  const bone = lam(md, bat ? shade(tint, -60) : shade(tint, -25)), seg = (x0: number, y0: number, x1: number, y1: number, w: number, mt: THREE.Material, z = 0) => { const len = Math.hypot(x1 - x0, y1 - y0); mesh(md, CYL, mt, p, s * (x0 + x1) / 2 * k, (y0 + y1) / 2 * k, z, w * k, len * k, w * k, 0, 0, s * (Math.atan2(y1 - y0, x1 - x0) - Math.PI / 2)); };
+  if (bat) {
+    const geo = new THREE.ExtrudeGeometry(wingShape(true, true), { depth: .01, bevelEnabled: false, curveSegments: 6 }); md.geos.push(geo);
+    const mem = new THREE.Mesh(geo, glow); mem.scale.set(s * k, k, k); mem.position.z = -.005; mem.castShadow = true; p.add(mem);
+    const el: [number, number] = [.3, .5], wr: [number, number] = [.62, .8];
+    seg(0, 0, el[0], el[1], .05, bone); seg(el[0], el[1], wr[0], wr[1], .045, bone);
+    for (const [tx, ty] of [[1.15, .98], [1.05, .62], [.82, .3], [.56, .02]]) { seg(wr[0], wr[1], (wr[0] + tx) / 2 + .03, (wr[1] + ty) / 2 + .04, .03, bone); seg((wr[0] + tx) / 2 + .03, (wr[1] + ty) / 2 + .04, tx, ty, .022, bone); }
+    for (const [x, y] of [el, wr]) mesh(md, SPH, bone, p, s * x * k, y * k, 0, .05 * k, .05 * k, .05 * k);
+    mesh(md, CONE, lam(md, '#e8e0d0'), p, s * (wr[0] - .02) * k, (wr[1] + .1) * k, 0, .03 * k, .14 * k, .03 * k, 0, 0, s * .5);
+    return;
+  }
+  // braço da asa: ombro, cotovelo, pulso
+  const sh: [number, number] = [0, 0], el: [number, number] = [.42, .42], wr: [number, number] = [.86, .6];
+  seg(sh[0], sh[1], el[0], el[1], .06, bone, -.004); seg(el[0], el[1], wr[0], wr[1], .05, bone, -.004);
+  const light = lam(md, shade(tint, 26)), mid = lam(md, tint), dark = lam(md, shade(tint, -18));
+  const F = (x: number, y: number, ang: number, len: number, w: number, mt: THREE.Material, z: number) => mesh(md, FEATHER, mt, p, s * x * k, y * k, z, s * w * k, len * k, k, 0, 0, s * (ang - Math.PI / 2));
+  const np = 7 + Math.min(3, tier); // rêmiges primárias saem do pulso em leque
+  for (let i = 0; i < np; i++) { const t = i / (np - 1), ang = .55 - t * 1.25; F(wr[0] - t * .06, wr[1] - t * .05, ang, .62 + (1 - Math.abs(t - .25)) * .28, 1.5, i % 2 ? glow : mid, -.01 - i * .002); }
+  for (let i = 0; i < 6; i++) { const t = i / 5, x = wr[0] + (el[0] - wr[0]) * t, y = wr[1] + (el[1] - wr[1]) * t; F(x, y, -.75 - t * .45, .62 - t * .08, 1.7, i % 2 ? mid : glow, -.004); } // secundárias
+  for (let i = 0; i < 4; i++) { const t = i / 3, x = el[0] * (1 - t), y = el[1] * (1 - t); F(x, y, -1.3 - t * .2, .5 - t * .1, 1.7, dark, -.002); } // terciárias
+  for (let i = 0; i < 9; i++) { const t = i / 8, x = wr[0] * (1 - t) + .02, y = wr[1] * (1 - t) + .02; F(x, y, -.6 - t * .7, .32, 1.8, light, .012); } // coberteiras
+  for (let i = 0; i < 6; i++) { const t = i / 5, x = (wr[0] + .04) * (1 - t * .9), y = (wr[1] + .05) * (1 - t * .9); F(x, y, -.4 - t * .8, .2, 1.8, light, .02); }
+}
 function addWings(md: Mdl, key: string) {
   const d = ITEMS[key]; if (!d) return; const tier = d.wtier ?? 0, bat = d.cls === 'dark_warrior' || d.cls === 'shadow_summoner', k = .75 + tier * .17;
-  const sm = roundOn, geo = sm ? new THREE.ExtrudeGeometry(wingShape(bat, true), { depth: .015, bevelEnabled: true, bevelThickness: .012, bevelSize: .014, bevelSegments: 1, curveSegments: 4 }) : new THREE.ShapeGeometry(wingShape(bat)); md.geos.push(geo);
-  const m = new THREE.MeshLambertMaterial({ color: d.tint ?? '#ffffff', side: THREE.DoubleSide, flatShading: true, emissive: new THREE.Color(d.blade ?? '#ffffff'), emissiveIntensity: .12 + tier * .1 }); (m as any).userData.glow = 1; md.mats.push(m);
+  const sm = roundOn, geo = sm ? null : new THREE.ShapeGeometry(wingShape(bat)); if (geo) md.geos.push(geo);
+  const m = new THREE.MeshLambertMaterial({ color: d.tint ?? '#ffffff', side: THREE.DoubleSide, flatShading: !sm, emissive: new THREE.Color(d.blade ?? '#ffffff'), emissiveIntensity: .12 + tier * .1 }); (m as any).userData.glow = 1; md.mats.push(m);
   const root = new THREE.Group(); root.position.set(0, 1.42, -.2); md.body.add(root);
   for (const s of [-1, 1]) {
-    const p = new THREE.Group(); root.add(p); const w = new THREE.Mesh(geo, m); w.scale.set(s * k, k, k); w.castShadow = true; p.add(w);
-    if (sm) { // penas em camadas (asa de pena) ou ossos dos dedos (asa de morcego)
-      const L2 = lam(md, bat ? shade(d.tint ?? '#ffffff', -50) : shade(d.tint ?? '#ffffff', 22));
-      for (const side of [1, -1]) { // dos dois lados da asa
-        if (bat) for (const [tx, ty] of [[1.15, .98], [.9, .52], [.66, .22], [.38, -.06]]) { const len = Math.hypot(tx, ty); mesh(md, CYL, L2, p, s * tx * k / 2, ty * k / 2, side > 0 ? .035 : -.02, .022 * k, len * k, .022 * k, 0, 0, s * (Math.atan2(ty, tx) - Math.PI / 2)); }
-        else for (const [f, z] of [[.74, .03], [.5, .05]] as [number, number][]) { const o = new THREE.Mesh(geo, f === .74 ? L2 : m); o.scale.set(s * k * f, k * f, k * .8); o.position.set(s * .06 * k, .12 * k, side > 0 ? z + .015 : -z); p.add(o); }
-      }
-    }
-    if (tier >= 2) { const a = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: d.blade, transparent: true, opacity: .28, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false })); md.mats.push(a.material as any); a.scale.set(s * k * 1.08, k * 1.08, k); a.position.z = -.01; p.add(a); }
+    const p = new THREE.Group(); root.add(p);
+    if (sm) smoothWing(md, p, s, k, bat, d.tint ?? '#ffffff', m, tier);
+    else { const w = new THREE.Mesh(geo!, m); w.scale.set(s * k, k, k); w.castShadow = true; p.add(w); }
+    if (tier >= 2 && !(sm && !bat)) { const ag = sm ? new THREE.ShapeGeometry(wingShape(bat, true)) : geo!; if (sm) md.geos.push(ag); const a = new THREE.Mesh(ag, new THREE.MeshBasicMaterial({ color: d.blade, transparent: true, opacity: sm ? .14 + tier * .03 : .28, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false })); md.mats.push(a.material as any); a.scale.set(s * k * 1.1, k * 1.1, k); a.position.z = -.03; p.add(a); }
     md.wings.push(p);
   }
 }
@@ -560,7 +612,8 @@ function mobLook(md: Mdl, key: string, b: THREE.Object3D, cols: [string, string,
   void c1; void c2;
 }
 /** Monta um monstro pelo tipo de corpo, com altura h (em tiles) e as cores da arte original. */
-function creature(key: string, cols: [string, string, string], h: number, emiss: string | null = null): Mdl {
+function creature(key: string, cols: [string, string, string], h: number, emiss: string | null = null): Mdl { softOn = true; try { return creatureRaw(key, cols, h, emiss); } finally { softOn = false; } }
+function creatureRaw(key: string, cols: [string, string, string], h: number, emiss: string | null = null): Mdl {
   const md = newMdl(), a = ARCH[key] ?? 'biped', [c1, c2, c3] = cols, b = md.body; md.arch = a;
   const M1 = lam(md, c1), M2 = lam(md, c2), EYE = lam(md, c3 === c1 ? '#ffe08a' : c3, true);
   const horns = /imp|demon|chaos|kaorth|pyros|ember|vorgath|nihilus|sanguis|voidking/.test(key), robe = /mage|witch|hag|pyromancer|morthul|djinn|primordial/.test(key), armored = /knight|sentinel|titan|archon|vorgath|rubyknight/.test(key);
@@ -618,7 +671,7 @@ function creature(key: string, cols: [string, string, string], h: number, emiss:
       if (key === 'hydraqueen') for (const s of [-1, 1]) { const n2 = mesh(md, BOX, M1, b, s * .2, .75, .3, .1, .4, .1, .5, 0, -s * .4); mesh(md, BOX, M1, n2, 0, .55, .1, 1.6, .5, 1.6); }
       for (let i = 0; i < 4; i++) mesh(md, BOX, M1, b, 0, .44 - i * .04, -.42 - i * .2, .2 - i * .04, .14 - i * .02, .24, .15);
       md.legs = legs([[-.14, .22], [.14, .22], [-.14, -.22], [.14, -.22]], .3, .09);
-      if (!/skyserpent|icewyrm/.test(key)) { const geo = new THREE.ShapeGeometry(wingShape(true)); md.geos.push(geo); const wm = new THREE.MeshLambertMaterial({ color: c2, side: THREE.DoubleSide, flatShading: true }); md.mats.push(wm); const root = new THREE.Group(); root.position.set(0, .62, .05); b.add(root); for (const s of [-1, 1]) { const p = new THREE.Group(); root.add(p); const w = new THREE.Mesh(geo, wm); w.scale.set(s * .75, .75, .75); w.castShadow = true; p.add(w); md.wings.push(p); } }
+      if (!/skyserpent|icewyrm/.test(key)) { const geo = new THREE.ShapeGeometry(wingShape(true)); md.geos.push(geo); const wm = new THREE.MeshLambertMaterial({ color: c2, side: THREE.DoubleSide, flatShading: true }); md.mats.push(wm); const root = new THREE.Group(); root.position.set(0, .62, .05); b.add(root); for (const s of [-1, 1]) { const p = new THREE.Group(); root.add(p); if (roundOn) smoothWing(md, p, s, .75, true, c2, wm, 0); else { const w = new THREE.Mesh(geo, wm); w.scale.set(s * .75, .75, .75); w.castShadow = true; p.add(w); } md.wings.push(p); } }
       break; }
     case 'treant': {
       md.legs = legs([[-.12, 0], [.12, 0]], .3, .14); mesh(md, CYL, M1, b, 0, .62, 0, .22, .7, .2); mesh(md, SPH, lam(md, c2), b, 0, 1.1, 0, .42, .36, .4); mesh(md, SPH, lam(md, shade(c2, 14)), b, .22, 1.2, .1, .26, .22, .26);

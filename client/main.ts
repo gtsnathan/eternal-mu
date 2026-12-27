@@ -5,6 +5,7 @@ import { jewelChance, skillReach, selfArea, ARENA_TICKET_PRICE, PET_RECIPES, pet
 import { VERSION } from '../shared/version';
 import * as R3 from './r3d';
 import { sfx, step as stepSound, setScene, setAudio } from './sfx';
+import { skillIconEl } from './skillart';
 import { mapArt, classArt, onArts } from './arts';
 import { quests } from '../shared/quests';
 import { travelList, trapUp, findPath, getMap, GameMap, Npc, step, T } from '../shared/world';
@@ -462,7 +463,7 @@ function loadSlots() { try { const v = JSON.parse(localStorage.getItem(slotKey()
 function saveSlots() { slotsAuto = false; try { localStorage.setItem(slotKey(), JSON.stringify(slotMap)); } catch { /* */ } }
 function drawSkillBar() {
   for (let slot = 1; slot <= 7; slot++) { const s = myCls.skills.find(x => x.n === slotMap[slot]); const btn = $(`[data-sk="${slot}"]`); if (!btn) continue; const b = btn.querySelector('b')!; if (!s) { b.replaceChildren(); continue; }
-    b.replaceChildren(hdOf(skillIcon(s.kind, s.color ?? (s.kind === 'summon' ? '#a58cff' : '#ffd76a')))); btn.title = `${s.name}${s.lvl ? ` (nível ${s.lvl})` : ''} · ${s.mana} mana`; btn.classList.toggle('lock', (me?.level ?? 1) < (s.lvl ?? 1)); }
+    b.replaceChildren(skillIconEl(s.kind, s.color ?? (s.kind === 'summon' ? '#a58cff' : '#ffd76a'))); btn.title = `${s.name}${s.lvl ? ` (nível ${s.lvl})` : ''} · ${s.mana} mana`; btn.classList.toggle('lock', (me?.level ?? 1) < (s.lvl ?? 1)); }
 }
 try { if (localStorage.getItem('em_debug') === '1') (window as any).__npc = (id: string) => { pendingNpc = map?.npcs.find(n => n.id === id) ?? null; }; } catch { /* */ } // só para testes automáticos de tela
 let holdAtk = false, holdSkill = false, skillAt = 0, queued: { n: number; until: number } | null = null, warnAt = 0;
@@ -536,13 +537,13 @@ function renderSkills() {
   const W = $('#skillp'); if (!W || !me) return; W.replaceChildren();
   const tip = document.createElement('div'); tip.className = 'info'; tip.innerHTML = pickSlotFor ? `<b>Escolha o espaço (1 a 7)</b> para <b>${esc(myCls.skills.find(s => s.n === pickSlotFor)!.name)}</b>.` : `<small>Toque em <b>Usar</b> numa habilidade e depois no número do espaço da barra. No computador, teclas 1 a 7 escolhem a habilidade e o botão direito do mouse usa.</small>`; W.appendChild(tip);
   const bar = document.createElement('div'); bar.className = 'skbar';
-  for (let slot = 1; slot <= 7; slot++) { const s = myCls.skills.find(x => x.n === slotMap[slot]), b = document.createElement('button'); b.className = 'skslot' + (pickSlotFor ? ' pick' : ''); b.innerHTML = `<u>${slot}</u>`; if (s) b.appendChild(hdOf(skillIcon(s.kind, s.color ?? (s.kind === 'summon' ? '#a58cff' : '#ffd76a')))); b.title = s?.name ?? '';
+  for (let slot = 1; slot <= 7; slot++) { const s = myCls.skills.find(x => x.n === slotMap[slot]), b = document.createElement('button'); b.className = 'skslot' + (pickSlotFor ? ' pick' : ''); b.innerHTML = `<u>${slot}</u>`; if (s) b.appendChild(skillIconEl(s.kind, s.color ?? (s.kind === 'summon' ? '#a58cff' : '#ffd76a'))); b.title = s?.name ?? '';
     b.onclick = () => { if (!pickSlotFor) return; const old = slotMap.indexOf(pickSlotFor); if (old > 0) slotMap[old] = slotMap[slot]; slotMap[slot] = pickSlotFor; pickSlotFor = 0; saveSlots(); drawSkillBar(); renderSkills(); }; bar.appendChild(b); }
   W.appendChild(bar);
   const kindTxt: Record<string, string> = { spin: 'Área ao redor', dash: 'Avanço', splash: 'Explosão no alvo', multi: 'Vários alvos', summon: 'Invocação', curse: 'Maldição', buff: 'Bônus', heal: 'Cura', drain: 'Roubo de vida', spirits: 'Área contínua', cone: 'Leque à frente', chain: 'Corrente', wave: 'Linha reta', meteor: 'Cai do céu', nova: 'Explosão carregada', twister: 'Tornado em linha', teleport: 'Movimento' };
   for (const s of myCls.skills) {
     const lock = me.level < (s.lvl ?? 1), at = slotMap.indexOf(s.n), row = document.createElement('div'); row.className = 'skrow' + (lock ? ' lock' : '') + (pickSlotFor === s.n ? ' sel' : '');
-    row.appendChild(hdOf(skillIcon(s.kind, s.color ?? (s.kind === 'summon' ? '#a58cff' : '#ffd76a'))));
+    row.appendChild(skillIconEl(s.kind, s.color ?? (s.kind === 'summon' ? '#a58cff' : '#ffd76a')));
     const tx = document.createElement('div'); tx.className = 'sktx'; tx.innerHTML = `<b>${esc(s.name)}${at > 0 ? ` <span class="sk-n">[${at}]</span>` : ''}</b><small>${esc(s.desc ?? '')}</small><small class="skmeta">${kindTxt[s.kind] ?? s.kind}${s.mult ? ` · dano ×${s.mult}` : ''} · ${s.mana} mana · recarga ${(s.cd / 1000).toLocaleString('pt-BR')} s${lock ? ` · <b style="color:#ff9b8e">nível ${s.lvl}</b>` : ''}</small>`; row.appendChild(tx);
     const b = document.createElement('button'); b.textContent = pickSlotFor === s.n ? 'Cancelar' : 'Usar'; b.disabled = lock; b.onclick = () => { pickSlotFor = pickSlotFor === s.n ? 0 : s.n; renderSkills(); }; row.appendChild(b);
     W.appendChild(row);

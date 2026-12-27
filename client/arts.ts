@@ -3,7 +3,7 @@
 
 export const ART_CLASSES = ['dark_warrior', 'arcane_wizard', 'mystic_archer', 'spell_knight', 'shadow_summoner'];
 export const ART_WEAPONS = ['w_sword_44', 'w_gsword_70', 'w_axe_26', 'w_mace_26', 'w_spear_56', 'w_staff_26', 'w_scepter_56', 'w_bow_56', 'w_crossbow_44'];
-export const ART_MAPS = ['valoria', 'frostvale', 'eldergrove', 'infernal', 'ashen', 'celestial', 'solmira', 'dunas'];
+export const ART_MAPS = ['valoria', 'frostvale', 'eldergrove', 'infernal', 'ashen', 'celestial', 'solmira', 'dunas', 'pantano', 'cume', 'vulcao', 'necropole', 'sombria', 'abismo', 'caos', 'vazio', 'rubra', 'jardim', 'forja', 'estrelas', 'criador'];
 
 const imgs = new Map<string, HTMLImageElement>();
 const listeners: (() => void)[] = [];
