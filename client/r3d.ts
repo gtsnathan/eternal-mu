@@ -709,6 +709,16 @@ function addWings(md: Mdl, key: string) {
     md.wings.push(p);
   }
 }
+/** Enfeites temáticos no peitoral caído e no ícone (0.60): os mesmos temas das ombreiras do boneco. */
+function dropArmorTheme(md: Mdl, G: THREE.Group, sk: string, mt: THREE.Material, tr: THREE.Material, gm: THREE.Material) {
+  const st = HELM_STYLE[sk], wh = shiny(md, '#f2ead6', .08), dk = shiny(md, shade(SETS[sk].color, -35), .03);
+  if (st === 'nemes' || st === 'turban' || st === 'wrap') { for (let i = 0; i < 3; i++) mesh(md, TOR, i % 2 ? tr : mt, G, 0, .26, .02, .2 + i * .045, .2 + i * .045, .5, Math.PI / 2 - .55); }
+  else if (st === 'beast') { for (let i = 0; i < 12; i++) { const a = (i - 5.5) * .26; mesh(md, RCONE, i % 2 ? wh : tr, G, Math.sin(a) * .26, .26 + Math.cos(a) * .02, Math.cos(a) * .1, .05, .14, .035, Math.PI - .4, 0, a); } }
+  else if (st === 'horns' || st === 'reptile') { for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) mesh(md, RCONE, st === 'horns' ? dk : tr, G, sx * .3, .32, (i - 1) * .07, .035, .18 - Math.abs(i - 1) * .04, .035, (i - 1) * .4, 0, -sx * .5); }
+  else if (st === 'bird' || st === 'celest') { for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) mesh(md, RCONE, i % 2 ? tr : shiny(md, '#ffffff', .2), G, sx * .36, .22 - i * .02, -.05 + i * .04, .04, .24, .015, .2, 0, -sx * (1.2 + i * .15)); }
+  else if (st === 'spirit') { mesh(md, RSPH, wh, G, 0, .06, .15, .09, .08, .05); for (const t of [-1, 1]) mesh(md, RSPH0, gm, G, t * .032, .07, .19, .018, .018, .01); }
+  else if (st === 'antler') for (const sx of [-1, 1]) mesh(md, RCONE, tr, G, sx * .3, .36, 0, .03, .16, .03, 0, 0, -sx * .4);
+}
 /** Item caído em 3D (gira devagar no chão): arma de verdade, peças de armadura, asas, anel, amuleto, poção, joia e baú. Material, pacote e pet continuam com o ícone. */
 function dropModel(md: Mdl, d: (typeof ITEMS)[string]): boolean {
   const set = d.set ? SETS[d.set] : null, c1 = set?.color ?? d.tint ?? '#8a92a8', c2 = set?.trim ?? shade(c1, 40), G = new THREE.Group(); md.body.add(G); md.spin = true; if (/helm|armor|pants|boots/.test(d.kind)) G.scale.setScalar(.95);
@@ -716,6 +726,7 @@ function dropModel(md: Mdl, d: (typeof ITEMS)[string]): boolean {
   switch (d.kind) {
     case 'weapon': { const W = new THREE.Group(); heroWeapon(md, { hc: '#000', hs: 0, weapon: d.key } as Look, d.cls ?? 'dark_warrior', W); W.rotation.set(0, 0, 0); const o = new THREE.Group(); o.add(W); o.rotation.set(0, 0, Math.PI * .5); o.position.y = .05; o.scale.setScalar(.85); G.add(o); break; }
     case 'helm': { const cl = set?.cls ?? '', mt = shiny(md, c1, .05), tr = shiny(md, c2, .15), gm = gem(set?.trim ?? '#7fe3ff'); // elmo arredondado com viseira, aro e enfeite da classe
+      if (set && HELM_STYLE[set.key]) { const hd = new THREE.Group(); hd.scale.setScalar(.46); hd.position.y = -.3; G.add(hd); themeHelm(md, hd, set.key, mt, tr, gm); break; } // 0.60: o elmo caído e o ícone usam o mesmo desenho temático do boneco
       mesh(md, RSPH, mt, G, 0, .05, 0, .26, .26, .28); mesh(md, TOR, tr, G, 0, -.06, 0, .27, .27, .2, Math.PI / 2); mesh(md, RBOX, tr, G, 0, -.02, .22, .2, .14, .06); mesh(md, RBOX, gm, G, 0, .0, .26, .14, .02, .02);
       for (const sx of [-1, 1]) mesh(md, RBOX, mt, G, sx * .2, -.1, .1, .05, .16, .14, 0, 0, sx * .15); mesh(md, RBOX, tr, G, 0, .28, 0, .04, .06, .44);
       if (cl === 'dark_warrior') for (const sx of [-1, 1]) mesh(md, RCONE, shiny(md, '#efe6d2'), G, sx * .26, .2, 0, .05, .3, .05, 0, 0, -sx * 1);
@@ -725,6 +736,7 @@ function dropModel(md: Mdl, d: (typeof ITEMS)[string]): boolean {
       else for (let i = 0; i < 5; i++) { const a = (i - 2) * .4; mesh(md, RCONE, tr, G, Math.sin(a) * .22, .3, Math.cos(a) * .05, .03, .14, .03, 0, 0, -a * .5); }
       break; }
     case 'armor': { const mt = shiny(md, c1, .05), tr = shiny(md, c2, .15), gm = gem(set?.trim ?? '#7fe3ff'); // peitoral com ombreiras, cinto e pedra no peito
+      if (set && HELM_STYLE[set.key]) dropArmorTheme(md, G, set.key, mt, tr, gm);
       mesh(md, RBOX, mt, G, 0, 0, 0, .44, .5, .24); for (const sx of [-1, 1]) mesh(md, RSPH, mt, G, sx * .1, .1, .1, .12, .1, .05); mesh(md, RFRUST, mt, G, 0, -.18, 0, .2, .14, .12, Math.PI); mesh(md, RBOX, tr, G, 0, -.24, 0, .46, .06, .27); mesh(md, RBOX, tr, G, 0, .26, 0, .34, .04, .2); mesh(md, RBOX, tr, G, 0, -.06, .13, .03, .26, .02); mesh(md, RSPH0, gm, G, 0, .1, .16, .05, .05, .03);
       for (const sx of [-1, 1]) { mesh(md, RSPH, mt, G, sx * .3, .2, 0, .14, .1, .15, 0, 0, sx * -.3); mesh(md, TOR, tr, G, sx * .3, .16, 0, .13, .13, .1, Math.PI / 2, 0, sx * -.3); mesh(md, RSPH0, tr, G, sx * .3, .3, 0, .03, .03, .03); }
       for (let i = 0; i < 3; i++) mesh(md, RBOX, mt, G, (i - 1) * .14, -.33, .03, .12, .12, .04, 0, 0, (i - 1) * .1);
@@ -734,6 +746,7 @@ function dropModel(md: Mdl, d: (typeof ITEMS)[string]): boolean {
       for (const sx of [-1, 1]) { mesh(md, RCYL, mt, G, sx * .11, -.04, 0, .1, .44, .11); mesh(md, RSPH, tr, G, sx * .11, -.06, .08, .075, .07, .05); mesh(md, RBOX, tr, G, sx * .12, .1, .1, .16, .14, .04, 0, 0, sx * .1); }
       break; }
     case 'boots': { const mt = shiny(md, c1, .05), tr = shiny(md, c2, .15); // botas arredondadas com bico, cano e fivela
+      for (const sx of [-1, 1]) mesh(md, RBOX, lam(md, '#2a1c14'), G, sx * .13, -.19, .05, .17, .035, .32); // sola reta (0.60)
       for (const sx of [-1, 1]) { mesh(md, RCYL, mt, G, sx * .13, .02, 0, .08, .3, .09); mesh(md, RSPH, mt, G, sx * .13, -.12, .07, .09, .07, .16); mesh(md, RSPH0, tr, G, sx * .13, -.12, .2, .06, .05, .05); mesh(md, TOR, tr, G, sx * .13, .17, 0, .09, .09, .12, Math.PI / 2); mesh(md, RBOX, gem(set?.trim ?? '#ffd76a'), G, sx * .13, .0, .09, .05, .04, .02); }
       break; }
     case 'wings': { const tmp = newMdl(); addWings(tmp, d.key); for (const w of tmp.wings) w.scale.setScalar(.45); const r = tmp.body.children[0]; if (r) { r.position.set(0, 0, 0); G.add(r); } md.mats.push(...tmp.mats); md.geos.push(...tmp.geos); break; }
@@ -892,7 +905,32 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       { const root = new THREE.Group(); root.position.set(0, .86, .08); b.add(root); for (const sx of [-1, 1]) { const p = new THREE.Group(); p.userData.s = sx; p.rotation.z = sx * .5; root.add(p); hawkWing(md, p, sx, .95, c2, '#ffe08a', 0); mergeWing(md, p, '#8a6a40', '#f2ede2', 0); md.wings.push(p); } }
       md.beastV2 = true; break;
     } // falls through only when roundOn is false
-    case 'beast': if (roundOn) { // lobo de verdade (0.57): corpo comprido e esguio, peito fundo, pernas longas, focinho comprido, orelhas pontudas, cauda peluda
+    case 'beast': if (roundOn && key === 'pet_fenrir') { // Fenrir (0.60): o lobo gigante da mitologia nórdica, enorme e musculoso, pelagem grossa e eriçada, juba, boca aberta com presas, olhos de gelo e restos da corrente quebrada
+      md.quad = true; const F1 = shiny(md, '#474d60'), F2 = shiny(md, '#a9b2c4'), FD = shiny(md, '#2c3040'), BL = shiny(md, '#646b80'), TH = shiny(md, '#efe8d6'), CH = shiny(md, '#7c8290', .05), ICE = shiny(md, '#bfeeff', .55);
+      mesh(md, RSPH, F1, b, 0, .72, .16, .28, .31, .34); mesh(md, RSPH, F1, b, 0, .68, -.2, .23, .25, .31); mesh(md, RSPH, BL, b, 0, .58, .14, .2, .2, .28); mesh(md, RSPH, F1, b, 0, .8, .02, .24, .2, .3);
+      for (let i = 0; i < 26; i++) { const t = i / 25, z = .32 - t * .62, side = (i % 3) - 1; mesh(md, RCONE, i % 4 === 0 ? F2 : i % 2 ? FD : F1, b, side * .14, .94 - Math.abs(side) * .1 - t * .06, z, .07, .2, .05, -.7 - Math.abs(side) * .3, 0, side * .7); }
+      for (let i = 0; i < 6; i++) mesh(md, OCT, ICE, b, (i % 2 ? .05 : -.05), 1.02 - Math.abs(i - 2) * .02, .18 - i * .1, .04, .12 + (2.5 - Math.abs(i - 2.5)) * .03, .04, -.3, 0, (i % 2 ? .3 : -.3));
+      const nk = new THREE.Group(); nk.position.set(0, .86, .4); b.add(nk); mesh(md, RCYL, F1, nk, 0, .06, .05, .15, .3, .16, .9);
+      for (let i = 0; i < 18; i++) { const a2 = i / 18 * Math.PI * 2; mesh(md, RCONE, i % 3 ? F1 : F2, nk, Math.sin(a2) * .17, .05 + Math.cos(a2) * .1, -.06, .07, .3, .05, -2.2 + Math.cos(a2) * .3, 0, Math.sin(a2) * .7); }
+      for (let i = 0; i < 9; i++) { const a2 = i / 9 * Math.PI * 2; mesh(md, TOR, CH, nk, Math.sin(a2) * .16, Math.cos(a2) * .12 - .02, .02, .035, .035, .4, 0, a2, 0); }
+      limb(md, nk, [[.12, -.1, .02], [.18, -.22, .05], [.17, -.34, .02]], .016, CH); mesh(md, TOR, CH, nk, .17, -.36, .02, .03, .03, .5, 0, .6, 0);
+      const hd = new THREE.Group(); hd.position.set(0, .2, .2); nk.add(hd); md.head = hd;
+      mesh(md, RSPH, F1, hd, 0, .03, 0, .17, .16, .18); for (const sx of [-1, 1]) mesh(md, RSPH0, FD, hd, sx * .07, .12, .1, .07, .03, .08, 0, 0, sx * .3);
+      mesh(md, RBOX, F1, hd, 0, .02, .22, .14, .1, .24); mesh(md, RSPH, F1, hd, 0, .03, .33, .075, .06, .05); mesh(md, RSPH0, shiny(md, '#0c0a0e'), hd, 0, .06, .37, .04, .03, .025);
+      for (const sx of [-1, 1]) { for (let k = 0; k < 3; k++) mesh(md, RCONE, TH, hd, sx * .055, -.05, .14 + k * .07, .013, k === 2 ? .07 : .04, .013, Math.PI); mesh(md, RCONE, TH, hd, sx * .06, -.04, .3, .018, .09, .018, Math.PI); }
+      const jw = new THREE.Group(); jw.position.set(0, -.05, .05); jw.rotation.x = .32; hd.add(jw); mesh(md, RBOX, F1, jw, 0, -.04, .16, .12, .06, .22); mesh(md, RBOX, shiny(md, '#8a2a3a'), jw, 0, -.01, .14, .07, .015, .16); for (const sx of [-1, 1]) { mesh(md, RCONE, TH, jw, sx * .05, .02, .25, .016, .08, .016); for (let k = 0; k < 2; k++) mesh(md, RCONE, TH, jw, sx * .05, .0, .12 + k * .06, .011, .035, .011); }
+      cuteEyes(md, hd, .075, .09, .13, .042, '#6ad0ff', true, true);
+      for (const sx of [-1, 1]) { const ear = mesh(md, RCONE, F1, hd, sx * .09, .2, -.04, .06, .2, .03, -.2, 0, sx * -.2); mesh(md, RCONE, FD, ear, 0, .02, .3, .5, .7, .3); }
+      for (let i = 0; i < 6; i++) mesh(md, RCONE, i % 2 ? F2 : F1, hd, (i - 2.5) * .05, .1, -.16, .045, .2, .03, -2.1, 0, (i - 2.5) * .2);
+      const tail = new THREE.Group(); tail.position.set(0, .78, -.5); b.add(tail); mesh(md, RSPH, F1, tail, 0, -.08, -.14, .1, .1, .22, -1.1); mesh(md, RSPH, F2, tail, 0, -.24, -.26, .09, .09, .16, -1.4); for (let i = 0; i < 6; i++) mesh(md, RCONE, i % 2 ? F1 : F2, tail, (i - 2.5) * .03, -.3, -.34, .04, .16, .03, -2, 0, (i - 2.5) * .3);
+      md.legs = [[-.14, .28, 1], [.14, .28, 1], [-.14, -.32, 0], [.14, -.32, 0]].map(([x, z, front]) => { const p = new THREE.Group(); p.position.set(x, .66, z); b.add(p);
+        if (front) limb(md, p, [[0, 0, 0], [0, -.3, .03], [0, -.6, .01]], .09, F1, F2); else limb(md, p, [[0, 0, 0], [0, -.24, -.1], [0, -.44, .02], [0, -.62, -.02]], .095, F1, F2);
+        mesh(md, RSPH, F1, p, 0, -.06, 0, .12, .16, .13); mesh(md, RSPH, FD, p, 0, -.64, .04, .085, .05, .11); for (const t of [-1, 0, 1]) mesh(md, RCONE, TH, p, t * .04, -.66, .15, .014, .06, .014, Math.PI / 2 + .6);
+        if (front) { mesh(md, TOR, CH, p, 0, -.48, .01, .08, .08, .5, Math.PI / 2); mesh(md, TOR, CH, p, .06, -.56, .06, .03, .03, .5, 0, 1, 0); mesh(md, TOR, CH, p, .08, -.6, .1, .03, .03, .5, .6, 0, 0); }
+        return p; });
+      md.beastV2 = true; break;
+    }
+    if (roundOn) { // lobo de verdade (0.57): corpo comprido e esguio, peito fundo, pernas longas, focinho comprido, orelhas pontudas, cauda peluda
       md.quad = true; const furry = a === 'beast', frost = /wolf|fenrir/.test(key) && key !== 'nightwolf', fire = /hound|flame|chaos|crimson/.test(key), star = /star|comet/.test(key);
       const dk = frost || star || key === 'pet_unicorn' || key === 'pet_fenrir' ? 0 : fire ? -8 : -22, F1 = shiny(md, shade(c1, dk), emiss ? .2 : 0), F2 = shiny(md, shade(c2, dk)), belly = shiny(md, shade(c1, dk + 18));
       const horse = key === 'pet_unicorn' || a === 'griffin';
@@ -1281,7 +1319,7 @@ function puppetGearRest(md: Mdl, p: MD.Puppet, look: Look, bn: (n: string) => TH
         mesh(md, RSPH, bm, fg, 0, -.06, .06, .125, .095, .18); mesh(md, RSPH, bm, fg, 0, -.078, .19, .105, .072, .1); mesh(md, RBOX, so, fg, 0, -.128, .09, .22, .035, .38); mesh(md, RBOX, bt, fg, 0, -.015, .1, .14, .025, .035, .4); } } }
 }
 // ---------- ícones do inventário renderizados dos modelos 3D (0.58) ----------
-const ICON_KINDS = new Set(['helm', 'armor', 'pants', 'boots', 'wings', 'potion', 'jewel', 'box', 'pack', 'material', 'ring', 'amulet']);
+const ICON_KINDS = new Set(['helm', 'armor', 'pants', 'boots', 'wings', 'potion', 'jewel', 'box', 'pack', 'material', 'ring', 'amulet', 'pet']);
 let iconQ: string[] = [], iconRT: THREE.WebGLRenderTarget | null = null, iconScene: THREE.Scene | null = null, iconCam: THREE.PerspectiveCamera | null = null, iconsReady: (() => void) | null = null;
 export function onIconsReady(cb: () => void) { iconsReady = cb; }
 const ICON_S = 128, iconBuf = new Uint8Array(ICON_S * ICON_S * 4), B3 = new THREE.Box3(), V3 = new THREE.Vector3();
@@ -1289,9 +1327,9 @@ function iconTick() {
   if (!R || !iconQ.length) return; const t0 = performance.now();
   if (!iconScene) { iconScene = new THREE.Scene(); iconScene.add(new THREE.HemisphereLight('#fff6e8', '#3a3048', 2.2)); const dl = new THREE.DirectionalLight('#ffffff', 2.4); dl.position.set(2, 4, 3); iconScene.add(dl); iconCam = new THREE.PerspectiveCamera(28, 1, .05, 50); iconRT = new THREE.WebGLRenderTarget(ICON_S, ICON_S); }
   const prevC = new THREE.Color(); R.getClearColor(prevC); const prevA = R.getClearAlpha(), prevRound = roundOn;
-  while (iconQ.length && performance.now() - t0 < 6) { const key = iconQ.shift()!, d = ITEMS[key]; if (!d) continue; roundOn = true; const md = newMdl(); let ok = false; try { ok = dropModel(md, d); } catch { ok = false; } roundOn = prevRound;
+  while (iconQ.length && performance.now() - t0 < 6) { const key = iconQ.shift()!, d = ITEMS[key]; if (!d) continue; roundOn = true; let md = newMdl(), pet = false; let ok = false; try { if (d.kind === 'pet') { disposeMdl(md); md = MOUNTS.has(key) ? mountModel(key) : petModel(key); md.g.position.y = 0; pet = true; ok = true; } else ok = dropModel(md, d); } catch { ok = false; } roundOn = prevRound; // 0.60: pets e montarias também ganham ícone do modelo 3D
     if (!ok) { disposeMdl(md); continue; }
-    md.shadow.visible = false; md.g.rotation.set(.35, -.7, 0); iconScene!.add(md.g); md.g.updateMatrixWorld(true); B3.setFromObject(md.g); const c = B3.getCenter(V3.set(0, 0, 0)).clone(), sz = B3.getSize(V3).length();
+    md.shadow.visible = false; md.g.rotation.set(pet ? .2 : .35, pet ? .75 : -.7, 0); iconScene!.add(md.g); md.g.updateMatrixWorld(true); B3.setFromObject(pet && key === 'pet_dragon' && md.head ? md.head : md.g); if (pet && key === 'pet_dragon') B3.expandByScalar(.15); const c = B3.getCenter(V3.set(0, 0, 0)).clone(), sz = B3.getSize(V3).length();
     iconCam!.position.set(c.x, c.y + sz * .15, c.z + sz * 2.05); iconCam!.lookAt(c);
     R.setRenderTarget(iconRT); R.setClearColor(0x000000, 0); R.clear(); R.render(iconScene!, iconCam!); R.readRenderTargetPixels(iconRT!, 0, 0, ICON_S, ICON_S, iconBuf); R.setRenderTarget(null);
     const cvs = document.createElement('canvas'); cvs.width = cvs.height = ICON_S; const g = cvs.getContext('2d')!, im = g.createImageData(ICON_S, ICON_S);
@@ -1304,8 +1342,8 @@ function iconTick() {
 // ---------- montarias (0.58): Fenrir e dragão chinês com o jogador montado ----------
 const MOUNTS = new Set(['pet_fenrir', 'pet_dragon']);
 function mountModel(key: string): Mdl {
-  if (key === 'pet_fenrir') { const sp = petSprites(key)[0][0], cols = sampleCols(key, sp); roundOn = true; const md = creature(key, cols, 2.3); md.saddle = 1.02;
-    const sd = new THREE.Group(); sd.position.set(0, .86, -.04); md.body.add(sd); mesh(md, RBOX, lam(md, '#5a3420'), sd, 0, 0, 0, .34, .06, .3); mesh(md, RBOX, shiny(md, '#d9a640', .2), sd, 0, .02, 0, .36, .03, .32); for (const sx of [-1, 1]) mesh(md, RBOX, lam(md, '#4a2a18'), sd, sx * .19, -.12, 0, .02, .24, .06);
+  if (key === 'pet_fenrir') { const sp = petSprites(key)[0][0], cols = sampleCols(key, sp); roundOn = true; const md = creature(key, cols, 2.3); md.saddle = 1.1;
+    const sd = new THREE.Group(); sd.position.set(0, .93, -.04); md.body.add(sd); mesh(md, RBOX, lam(md, '#5a3420'), sd, 0, 0, 0, .34, .06, .3); mesh(md, RBOX, shiny(md, '#d9a640', .2), sd, 0, .02, 0, .36, .03, .32); for (const sx of [-1, 1]) mesh(md, RBOX, lam(md, '#4a2a18'), sd, sx * .19, -.12, 0, .02, .24, .06);
     bakeModel(md); return md; }
   // dragão chinês (0.58.1): cabeça grande com chifres de cervo ramificados, bigodes longos, crina de fogo, boca com dentes;
   // corpo serpenteante que afina até a cauda, escamas, crista de espinhos, barriga em placas douradas, 4 patas com garras e tufo na cauda
