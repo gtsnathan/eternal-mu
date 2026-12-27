@@ -9,36 +9,54 @@ const el = (t: string, c?: string, x?: string | number) => { const e = document.
 async function api(p: string, b?: unknown) { const r = await fetch('/api/' + p, b === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error ?? 'Falha de conexão.'), { status: r.status }); return j; }
 const fmt = (n: number) => Number(n).toLocaleString('pt-BR');
 
-// ---------- cena de abertura com os personagens do jogo ----------
-const LINE = [{ c: 'shadow_summoner', s: 'reaper', w: 'w_staff_56', hc: 0, hs: 2 }, { c: 'mystic_archer', s: 'hummingbird', w: 'w_bow_56', hc: 2, hs: 2 }, { c: 'dark_warrior', s: 'dragon', w: 'w_sword_56', hc: 3, hs: 1 }, { c: 'arcane_wizard', s: 'sphinx', w: 'w_staff_56', hc: 5, hs: 0 }, { c: 'spell_knight', s: 'wyvern', w: 'w_axe_56', hc: 4, hs: 1 }];
+// ---------- abertura e vitrine com as artes pintadas (public/art) ----------
+const SHOW: Record<string, { role: string; c: string; tag: string }> = {
+  dark_warrior: { role: 'Guerreiro', c: '#7f9cd8', tag: 'Aço, fúria e muita vida. Segura a linha de frente e gira a arma no meio dos inimigos.' },
+  arcane_wizard: { role: 'Mago', c: '#4f8dff', tag: 'Fogo, gelo, raio e meteoro. Dano altíssimo à distância, mas pouca defesa.' },
+  mystic_archer: { role: 'Arqueira', c: '#6fd08a', tag: 'Veloz, com cura e um espírito da mata que luta ao seu lado.' },
+  spell_knight: { role: 'Cavaleiro mágico', c: '#e0556a', tag: 'Espada numa mão, fogo na outra. Mistura força e energia.' },
+  shadow_summoner: { role: 'Invocadora', c: '#a86bff', tag: 'Invoca sombras e amaldiçoa os inimigos para que recebam mais dano.' },
+};
+const HERO_ORDER = ['shadow_summoner', 'mystic_archer', 'dark_warrior', 'arcane_wizard', 'spell_knight'];
+const WORLDS: [string, string, string][] = [['valoria', 'Valoria', 'Cidade inicial'], ['frostvale', 'Frostvale', 'A partir do nível 1'], ['eldergrove', 'Eldergrove', 'A partir do nível 10'], ['infernal', 'Infernal Dominion', 'A partir do nível 20'], ['ashen', 'Ashen Depths', 'A partir do nível 32'], ['celestial', 'Celestial Ruins', 'A partir do nível 60'], ['solmira', 'Solmira', 'Cidade do deserto · nível 70'], ['dunas', 'Dunas de Solmira', 'A partir do nível 70']];
+const BOSSES: [string, string, string, number][] = [['hrimara', 'Hrímara, a Soberana', 'Frostvale', 24], ['aracnia', 'Aracnia, Mãe da Teia', 'Eldergrove', 28], ['ignarok', 'Ignarok, o Dragão Ancestral', 'Infernal Dominion', 60], ['vorgath', 'Vorgath, Rei da Cripta', 'Ashen Depths', 65]];
+const MONSTERS: [string, string][] = [['gelatina', 'Gelatina Gélida'], ['lobo', 'Lobo Geladiço'], ['aranha', 'Aranha Tecelã'], ['esqueleto', 'Esqueleto Guerreiro']];
+const WEAPONS: [string, string][] = [['w_sword_44', 'Espada do Crepúsculo'], ['w_gsword_70', 'Montante Infernal'], ['w_axe_26', 'Machado Rúnico'], ['w_mace_26', 'Maça Estrelada'], ['w_spear_56', 'Tridente Abissal'], ['w_staff_26', 'Cajado Astral'], ['w_scepter_56', 'Cetro das Almas'], ['w_bow_56', 'Arco Celestial'], ['w_crossbow_44', 'Besta Glacial']];
+const img = (src: string, alt = '') => { const i = document.createElement('img'); i.src = src; i.alt = alt; i.loading = 'lazy'; i.decoding = 'async'; return i; };
+const classPic = (k: string) => `/art/classes/${k}.png`;
+
 function heroScene() {
-  const c = $<HTMLCanvasElement>('#hero'), g = c.getContext('2d')!;
-  const looks = LINE.map(l => { const name = CLASSES[l.c].name, gear = { helm: `${l.s}_helm`, armor: `${l.s}_armor`, pants: `${l.s}_pants`, boots: `${l.s}_boots`, weapon: l.w }; return { f: heroSprites(lookFromGear(name, HAIR_COLORS[l.hc], l.hs, gear))[0][0], w: wingSprites(l.c, 2), trim: SETS[l.s].trim, name }; });
-  const embers = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), s: .02 + Math.random() * .07, r: 1 + Math.random() * 2.5 }));
-  const fit = () => { const w = c.clientWidth, h = c.clientHeight, d = Math.min(devicePixelRatio || 1, 2); c.width = w * d; c.height = h * d; g.setTransform(d, 0, 0, d, 0, 0); }; addEventListener('resize', fit); fit();
-  let last = 0;
-  const frame = (ts: number) => {
-    requestAnimationFrame(frame); if (ts - last < 33) return; const dt = (ts - last) / 1000; last = ts; const W = c.clientWidth, H = c.clientHeight;
-    const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#120a1e'); sky.addColorStop(.55, '#4a1420'); sky.addColorStop(1, '#a8421e'); g.fillStyle = sky; g.fillRect(0, 0, W, H);
-    const mx = W * .5, my = H * .3, mr = Math.min(W, H) * .32, mg = g.createRadialGradient(mx, my, mr * .2, mx, my, mr * 2.2); mg.addColorStop(0, '#ffcf8a55'); mg.addColorStop(1, '#ffcf8a00'); g.fillStyle = mg; g.fillRect(0, 0, W, H); g.fillStyle = '#ffd9a8'; g.beginPath(); g.arc(mx, my, mr * .62, 0, 6.3); g.fill(); g.fillStyle = '#f0b878'; for (const [a, b, r] of [[-.2, -.1, .13], [.25, .12, .09], [-.05, .3, .07]]) { g.beginPath(); g.arc(mx + a * mr, my + b * mr, r * mr, 0, 6.3); g.fill(); }
-    const ridge = (base: number, col: string, seed: number, amp: number) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 18) g.lineTo(x, H - base - Math.abs(Math.sin(x * .011 + seed)) * amp - Math.abs(Math.sin(x * .037 + seed * 2)) * amp * .4); g.lineTo(W, H); g.fill(); };
-    ridge(H * .3, '#3a1020', 1.3, H * .26); 
-    g.fillStyle = '#220a16'; const cw = Math.min(W * .34, 460), cx = W / 2 - cw / 2, cb = H * .78; g.fillRect(cx, cb - H * .3, cw, H * .3); for (const [p, h, tw] of [[0, .46, .13], [.22, .38, .1], [.45, .58, .12], [.68, .38, .1], [.87, .46, .13]]) { const x = cx + p * cw, w = cw * tw; g.fillRect(x, cb - H * h, w, H * h); g.beginPath(); g.moveTo(x - 5, cb - H * h); g.lineTo(x + w / 2, cb - H * (h + .13)); g.lineTo(x + w + 5, cb - H * h); g.fill(); } g.fillStyle = '#ffb04a'; for (let i = 0; i < 9; i++) g.fillRect(cx + cw * (.08 + i * .1), cb - H * (.14 + (i % 3) * .06), 5, 9);
-    ridge(H * .1, '#160810', 4.1, H * .16);
-    g.imageSmoothingEnabled = false; const n = looks.length, gap = Math.min(W / n, 240), sc = Math.max(2.4, Math.min(H / 170, gap / 62));
-    looks.forEach((l, i) => { const off = i - (n - 1) / 2, x = W / 2 + off * gap, dist = Math.abs(off), s = sc * (1 - dist * .09), y = H * (.98 - dist * .025) + Math.sin(ts / 700 + i) * 2, fw = FRAME_W * s, fh = FRAME_H * s; const wf = l.w[Math.floor(ts / 150 + i) % 6]; const ww = wf.width / 2 * s, wh = wf.height / 2 * s, gl = g.createRadialGradient(x, y - fh * .5, 4, x, y - fh * .5, fh * .95); gl.addColorStop(0, l.trim + '55'); gl.addColorStop(1, l.trim + '00'); g.fillStyle = gl; g.fillRect(x - fh, y - fh * 1.5, fh * 2, fh * 2); g.imageSmoothingEnabled = true; g.drawImage(wf, x - ww / 2, y - (27 + WING_ROOT) * s, ww, wh); g.imageSmoothingEnabled = false; g.drawImage(hdOf(l.f), x - fw / 2, y - fh + 6 * s, fw, fh); });
-    for (const e of embers) { e.y -= e.s * dt; e.x += Math.sin(ts / 900 + e.r * 3) * .0006; if (e.y < 0) { e.y = 1; e.x = Math.random(); } g.fillStyle = e.s > .06 ? '#ffd76a' : '#ff7a2b'; g.globalAlpha = .4 + e.s * 7; g.fillRect(e.x * W, e.y * H, e.r, e.r); } g.globalAlpha = 1;
-  };
-  requestAnimationFrame(frame);
+  // cenários pintados se revezando no fundo
+  const bg = $('#hbg'), layers = WORLDS.map(([k]) => { const d = el('div'); d.style.backgroundImage = `url(/art/maps/${k}.jpg)`; bg.append(d); return d; });
+  let cur = 0; layers[0].classList.add('on');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!still) setInterval(() => { if (document.hidden) return; layers[cur].classList.remove('on'); cur = (cur + 1) % layers.length; layers[cur].classList.add('on'); }, 7000);
+  // as 5 classes lado a lado
+  const line = $('#hline');
+  HERO_ORDER.forEach((k, i) => { const f = el('figure', i === 2 ? 'hf mid' : 'hf'); f.style.setProperty('--c', SHOW[k].c); f.style.setProperty('--i', String(i)); const im = img(classPic(k), CLASSES[k].name); im.loading = 'eager'; f.append(im, el('figcaption', '', CLASSES[k].name)); line.append(f); });
+  // brasas subindo
+  const em = $('#embers'); if (!still) for (let i = 0; i < 34; i++) { const e = el('i'); e.style.left = `${Math.random() * 100}%`; e.style.setProperty('--dx', `${(Math.random() - .5) * 120}px`); e.style.animationDuration = `${7 + Math.random() * 9}s`; e.style.animationDelay = `${-Math.random() * 14}s`; const s = 2 + Math.random() * 3; e.style.width = e.style.height = `${s}px`; em.append(e); }
+}
+
+function showcase() {
+  const cg = $('#cgrid'); cg.replaceChildren();
+  for (const k of Object.keys(CLASSES)) { const s = SHOW[k] ?? { role: '', c: '#e9c46a', tag: CLASSES[k].desc }, a = el('a', 'ccard') as HTMLAnchorElement; a.href = '#classes'; a.style.setProperty('--c', s.c); const pic = el('div', 'pic'); pic.append(img(classPic(k), CLASSES[k].name)); const t = el('div', 'tx'); t.append(el('div', 'role', s.role), el('h3', '', CLASSES[k].name), el('p', '', s.tag)); a.append(pic, t); cg.append(a); }
+  const wg = $('#wgrid'); wg.replaceChildren();
+  for (const [k, n, lv] of WORLDS) { const c = el('div', 'wcard'), t = el('div'); t.append(el('b', '', n), el('span', lv.startsWith('Cidade') ? 'city' : '', lv)); c.append(img(`/art/maps/${k}.jpg`, n), t); wg.append(c); }
+  const bg = $('#bgrid'); bg.replaceChildren();
+  for (const [k, n, map, lv] of BOSSES) { const c = el('div', 'bcard'), t = el('div'); t.append(el('b', '', n), el('span', '', map)); c.append(img(`/art/site/${k}.jpg`, n), el('span', 'lv', `Nível ${lv}`), t); bg.append(c); }
+  const mr = $('#mrow'); mr.replaceChildren();
+  for (const [k, n] of MONSTERS) { const f = el('figure'); f.append(img(`/art/site/${k}.jpg`, n), el('figcaption', '', n)); mr.append(f); }
+  const ag = $('#agrid'); ag.replaceChildren();
+  for (const [k, n] of WEAPONS) { const d = el('div', 'aw'); d.title = n; d.append(img(`/art/weapons/${k}.png`, n), el('span', '', n)); ag.append(d); }
 }
 
 // ---------- classes ----------
 function classes() {
   const box = $('#classlist'); box.replaceChildren();
   for (const k of Object.keys(CLASSES)) {
-    const c = CLASSES[k], l = LINE.find(x => x.c === k)!, card = el('article', 'cls'), cv = document.createElement('canvas'); cv.width = 240; cv.height = 240; const g = cv.getContext('2d')!, gear = { helm: `${l.s}_helm`, armor: `${l.s}_armor`, pants: `${l.s}_pants`, boots: `${l.s}_boots`, weapon: l.w }, wf = wingSprites(k, 1)[2], f = heroSprites(lookFromGear(c.name, HAIR_COLORS[l.hc], l.hs, gear))[0][0], s = 3;
-    g.imageSmoothingEnabled = true; g.drawImage(wf, 120 - wf.width / 2 * s / 2, 212 - (27 + WING_ROOT) * s, wf.width / 2 * s, wf.height / 2 * s); g.imageSmoothingEnabled = false; g.drawImage(hdOf(f), 120 - FRAME_W * s / 2, 212 - FRAME_H * s + 6 * s, FRAME_W * s, FRAME_H * s);
-    const t = el('div', 'clst'); t.append(el('h3', '', c.name), el('p', '', c.desc)); const sk = el('ul'); c.skills.forEach(x => sk.append(el('li', '', x.name))); t.append(sk, el('small', '', `Sets: ${Object.values(SETS).filter(x => x.cls === k).sort((a, b) => a.lvl - b.lvl).map(x => x.name).join(', ')}`)); card.append(cv, t); box.append(card);
+    const c = CLASSES[k], s = SHOW[k], card = el('article', 'cls'), pic = el('div', 'pic'); card.style.setProperty('--c', s?.c ?? '#e9c46a'); pic.append(img(classPic(k), c.name));
+    const t = el('div', 'clst'); t.append(el('h3', '', c.name), el('div', 'role', s?.role ?? ''), el('p', '', s ? `${c.desc} ${s.tag}` : c.desc)); const sk = el('ul'); c.skills.forEach(x => sk.append(el('li', '', x.name))); t.append(sk, el('small', '', `Sets: ${Object.values(SETS).filter(x => x.cls === k).sort((a, b) => a.lvl - b.lvl).map(x => x.name).join(', ')}`)); card.append(pic, t); box.append(card);
   }
 }
 
@@ -112,17 +130,24 @@ function pwBox() {
   d.append(f); return d;
 }
 async function account() {
-  let me: any; try { me = await api('site/characters'); } catch { $('#acc').replaceChildren(el('p', 'dim', 'Entre com sua conta na coluna ao lado para ver seus personagens e distribuir pontos.')); $('#nav-out').style.display = 'none'; authBox(); return; }
-  $('#nav-out').style.display = ''; const box = $('#auth'); box.replaceChildren(el('h3', '', `Olá, ${me.username}`)); const play = el('a', 'gold', 'Jogar agora') as HTMLAnchorElement; play.href = '/jogar'; const out = el('button', 'lnk', 'Sair'); out.onclick = logout; box.append(play); if (me.admin) { const a = el('a', 'lnk', 'Painel Admin') as HTMLAnchorElement; a.href = '/admin'; box.append(a); } box.append(out);
+  let me: any; try { me = await api('site/characters'); } catch { $('#acc').replaceChildren(el('p', 'dim', 'Entre com sua conta na coluna ao lado para ver seus personagens e distribuir pontos.')); $('#nav-out').style.display = 'none'; document.body.classList.remove('logged'); authBox(); return; }
+  $('#nav-out').style.display = ''; document.body.classList.add('logged'); const box = $('#auth'); box.replaceChildren(el('h3', '', `Olá, ${me.username}`)); const play = el('a', 'gold', 'Jogar agora') as HTMLAnchorElement; play.href = '/jogar'; const out = el('button', 'lnk', 'Sair'); out.onclick = logout; box.append(play); if (me.admin) { const a = el('a', 'lnk', 'Painel Admin') as HTMLAnchorElement; a.href = '/admin'; box.append(a); } box.append(out);
   const list = $('#acc'); list.replaceChildren(pwBox()); if (!me.characters.length) { const a = el('a', 'gold', 'Criar personagem no jogo') as HTMLAnchorElement; a.href = '/jogar'; list.append(el('p', 'dim', 'Você ainda não tem personagens.'), a); return; } for (const c of me.characters) list.append(charCard(c, account));
 }
 async function logout() { await api('logout', {}).catch(() => {}); await account(); }
 $('#nav-out').onclick = logout;
+/** Botões da abertura: levam ao quadro de entrar/criar conta (ou à conta, se já entrou). */
+function goAuth(mode: string) {
+  if (document.body.classList.contains('logged') || mode === 'acc') { location.hash = 'conta'; show('conta'); return; }
+  regMode = mode === 'reg'; authBox(); const p = $('#auth'); p.scrollIntoView({ behavior: 'smooth', block: 'center' }); p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash'); setTimeout(() => (p.querySelector('input') as HTMLInputElement | null)?.focus({ preventScroll: true }), 450);
+}
+document.querySelectorAll<HTMLElement>('[data-auth]').forEach(b => { b.onclick = e => { e.preventDefault(); goAuth(b.dataset.auth!); }; });
+$('#vbadge').onclick = $('#see-upd').onclick = (e: Event) => { e.preventDefault(); if (location.hash && location.hash !== '#inicio') { location.hash = 'inicio'; } setTimeout(() => document.getElementById('updates')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); };
 
 const PAGES = ['inicio', 'conta', 'ranking', 'classes', 'ajuda'];
-function show(p: string) { const k = PAGES.includes(p) ? p : 'inicio'; for (const x of PAGES) { $('#p-' + x).style.display = x === k ? 'block' : 'none'; document.querySelector(`[href="#${x}"]`)?.classList.toggle('on', x === k); } if (k !== 'inicio') scrollTo({ top: Math.min(420, $('#hero').offsetHeight), behavior: 'smooth' }); }
+function show(p: string) { const k = PAGES.includes(p) ? p : 'inicio'; for (const x of PAGES) { $('#p-' + x).style.display = x === k ? 'block' : 'none'; document.querySelector(`[href="#${x}"]`)?.classList.toggle('on', x === k); } if (k !== 'inicio') scrollTo({ top: Math.max(0, (document.querySelector('main') as HTMLElement).offsetTop - 56), behavior: 'smooth' }); }
 addEventListener('hashchange', () => show(location.hash.slice(1)));
 $('#rankf').onchange = drawRank;
 for (const c of Object.values(CLASSES)) { const o = document.createElement('option'); o.value = c.name; o.textContent = c.name; $('#rankf').append(o); }
 void MOBS; void WING_THEME;
-heroScene(); classes(); loadPublic(); account(); show(location.hash.slice(1)); setInterval(loadPublic, 60000);
+heroScene(); showcase(); classes(); loadPublic(); account(); show(location.hash.slice(1)); setInterval(loadPublic, 60000);
