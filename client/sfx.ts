@@ -1,5 +1,6 @@
-// Sons do Eternal MU, sintetizados na hora com Web Audio (nenhum arquivo de áudio):
-// golpes, magias, passos, monstros, interface, ambiente de cada mapa e música de fundo.
+// Sons do Eternal MU: a maioria é sintetizada na hora com Web Audio (golpes, magias, passos, interface, ambiente e música).
+// Desde a 0.55, pegar item, XP, subir de nível, morrer e as vozes dos monstros usam arquivos gravados (public/sfx, gerados no ElevenLabs);
+// enquanto um arquivo não carregou, toca o som sintetizado no lugar.
 
 let ac: AudioContext | null = null, master: GainNode, fxBus: GainNode, ambBus: GainNode, verb: ConvolverNode, noiseBuf: AudioBuffer;
 let enabled = true;
@@ -17,6 +18,7 @@ function ensure(): AudioContext | null {
       verb = ac.createConvolver(); const len = ac.sampleRate * 2.6, ir = ac.createBuffer(2, len, ac.sampleRate);
       for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
       verb.buffer = ir; const vg = ac.createGain(); vg.gain.value = .32; verb.connect(vg).connect(master);
+      loadSamples(ac);
       noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     }
     if (ac.state === 'suspended') ac.resume().catch(() => { });
@@ -26,6 +28,20 @@ function ensure(): AudioContext | null {
 if (typeof addEventListener === 'function') addEventListener('pointerdown', () => { if (enabled && ac) ac.resume().catch(() => { }); });
 
 export function setAudio(on: boolean) { enabled = on; if (!ac) return; if (on) { ac.resume().catch(() => { }); if (scene) startScene(scene, sceneSafe, true); } else { stopScene(); ac.suspend().catch(() => { }); } }
+
+// ---------- sons gravados ----------
+const SAMPLES = ['pickup', 'coin', 'xp', 'levelup', 'death', 'die_beast', 'die_undead', 'die_demon', 'die_slime', 'die_insect', 'die_humanoid', 'growl', 'roar'];
+const bufs = new Map<string, AudioBuffer>(); let samplesAsked = false;
+function loadSamples(a: AudioContext) {
+  if (samplesAsked || typeof fetch !== 'function') return; samplesAsked = true;
+  for (const n of SAMPLES) fetch(`/sfx/${n}.mp3?v=1`).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => a.decodeAudioData(b)).then(buf => { bufs.set(n, buf); }).catch(() => { /* fica no sintetizado */ });
+}
+/** Toca um som gravado (volume e leve variação de tom); devolve false se ainda não carregou. */
+function sample(a: AudioContext, name: string, vol = 1, t = a.currentTime, vary = .06, wet = .15): boolean {
+  const b = bufs.get(name); if (!b) return false;
+  const s = a.createBufferSource(); s.buffer = b; s.playbackRate.value = 1 + (Math.random() * 2 - 1) * vary; const g = a.createGain(); g.gain.value = vol; s.connect(g).connect(fxBus);
+  if (wet) { const w = a.createGain(); w.gain.value = wet; g.connect(w).connect(verb); } s.start(t); return true;
+}
 
 // ---------- peças básicas ----------
 type Dest = AudioNode;
@@ -46,10 +62,21 @@ function chime(a: AudioContext, t: number, freqs: number[], gap: number, vol: nu
 }
 function boom(a: AudioContext, t: number, vol = .5, len = 1) { noise(a, t, len, env(a, t, vol, .01, len, fxBus, .35), 'lowpass', 900, 80, .7); osc(a, 'sine', 90, 35, t, len * .8, env(a, t, vol * .9, .005, len * .7, fxBus)); }
 
-export interface SfxOpts { crit?: boolean; you?: boolean; n?: number; d?: number }
+export interface SfxOpts { crit?: boolean; you?: boolean; n?: number; d?: number; kind?: string }
 /** Toca um efeito pelo nome. */
 export function sfx(name: string, o: SfxOpts = {}) {
   const a = ensure(); if (!a) return; const t = a.currentTime + .005, d = (o.d ?? 400) / 1000;
+  // sons gravados primeiro; sem o arquivo, cai no sintetizado abaixo
+  if (name === 'pickup' && sample(a, 'pickup', .8, t)) return;
+  if (name === 'coin' && sample(a, 'coin', .7, t)) return;
+  if (name === 'xp' && sample(a, 'xp', .45, t, .1, 0)) return;
+  if (name === 'levelup' && sample(a, 'levelup', .95, t, 0, .3)) return;
+  if (name === 'defeat' && sample(a, 'death', .9, t, 0, .3)) return;
+  if (name === 'roar' && sample(a, 'roar', .9, t, .05, .3)) return;
+  if (name === 'growl' && (sample(a, 'growl', .55, t, .12) || true)) return;
+  if (name === 'mobdie' && o.kind && sample(a, 'die_' + o.kind, o.you ? .75 : .5, t, .1)) return;
+  if (name === 'pickup') name = 'coin';
+  if (name === 'xp') return;
   switch (name) {
     case 'hit': { // golpe: pancada surda + estalo; crítico ganha um tinido metálico
       osc(a, 'sine', o.you ? 120 : 170, 55, t, .14, env(a, t, o.you ? .55 : .45, .003, .14, fxBus));

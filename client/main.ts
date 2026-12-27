@@ -137,7 +137,7 @@ function handle(m: any) {
       camX = m.x; camY = m.y; retries = 0; over(''); clearInterval(pingTimer); pingTimer = setInterval(() => send({ t: 'ping', c: performance.now() }), 3000) as unknown as number; send({ t: 'ping', c: performance.now() });
       lastInput = ''; syncInput(); break;
     }
-    case 'xpg': { const a = ents.get(you); if (a) texts.push({ x: a.x, y: a.y - 1, s: `+${m.v.toLocaleString('pt-BR')} XP`, c: '#9dffb0', t: 0, big: false }); break; }
+    case 'xpg': { const a = ents.get(you); if (a) texts.push({ x: a.x, y: a.y - 1, s: `+${m.v.toLocaleString('pt-BR')} XP`, c: '#9dffb0', t: 0, big: false }); sfx('xp'); break; }
     case 'ann': { const t = `${m.name} (${m.cls}) entrou no jogo`; log(t, 'sys'); const el = $('#toast'); el.textContent = t; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); sfx('ui'); break; }
     case 'jc': for (const k of Object.keys(m.jc)) JEWELS[k].chance = m.jc[k]; break;
     case 'news': { log(`Aviso: ${m.m}`, 'sys'); const el = $('#toast'); el.textContent = m.m; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); sfx('notify'); break; }
@@ -192,6 +192,17 @@ function snapshot(m: any) {
 }
 function burst(x: number, y: number, n: number, c: string, sp = 3) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = sp * (.3 + Math.random()); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1, life: 0, max: .35 + Math.random() * .35, c, s: 2 + (Math.random() * 3 | 0), g: 5 }); } }
 function faceTo(e: Ent, tx: number, ty: number) { const dx = tx - e.x, dy = ty - e.y; e.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 2 : 3) : dy > 0 ? 0 : 1; }
+/** Tipo de voz de cada monstro, para o som de morte e o rosnado. */
+let growlAt = 0;
+function voiceOf(mob?: string): string | undefined {
+  if (!mob) return undefined;
+  if (/slime|toad|bog/.test(mob)) return 'slime';
+  if (/spider|aracnia|scarab|khepri/.test(mob)) return 'insect';
+  if (/skeleton|bone|crypt|wraith|death|mummy|morthul|vorgath|necro/.test(mob)) return 'undead';
+  if (/imp|demon|chaos|pyros|ember|ignarok|kaorth|sanguis|nihilus|xalathar|magma|lava|flame|vulkan/.test(mob)) return 'demon';
+  if (/wolf|hound|beast|griffin|wyrm|dragon|serpent|treant|golem|starbeast|comet/.test(mob)) return 'beast';
+  return 'humanoid';
+}
 function effect(f: any) {
   const e = ents.get(f.id), now = performance.now();
   switch (f.k) {
@@ -202,14 +213,14 @@ function effect(f: any) {
     case 'boom': rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .3, c: f.b }); burst(f.x, f.y, 26, f.b, 6); break;
     case 'curse': rings.push({ x: f.x, y: f.y, r: 1.3, t: 0, max: .6, c: f.b }); burst(f.x, f.y - .4, 16, f.b, 2); sfx('curse'); break;
     case 'summon': rings.push({ x: f.x, y: f.y, r: 1.6, t: 0, max: .45, c: '#c9a4ff' }); burst(f.x, f.y, 22, '#c9a4ff', 4); sfx('summon'); break;
-    case 'bite': if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 220; } break;
+    case 'bite': if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 220; const v = voiceOf(e.info?.mob); if ((v === 'beast' || v === 'demon') && now > growlAt && Math.hypot(e.x - (ents.get(you)?.x ?? 0), e.y - (ents.get(you)?.y ?? 0)) < 7) { growlAt = now + 4000 + Math.random() * 3000; sfx('growl'); } } break;
     case 'meteor': { if (e) e.atkUntil = now + 300; sfx('meteor'); const N = 10; for (let k = 0; k <= N; k++) setTimeout(() => { if (!running) return; const u = k / N, x = f.x + 2.2 * (1 - u), y = f.y - 7 * (1 - u); for (let i = 0; i < 4; i++) parts.push({ x: x + (Math.random() - .5) * .5, y: y + (Math.random() - .5) * .5, vx: (Math.random() - .5) * .6, vy: -.4, life: 0, max: .45, c: i ? f.b : '#fff6d0', s: i ? 4 : 6 }); if (k === N) { rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .45, c: f.b }, { x: f.x, y: f.y, r: f.r * .6, t: 0, max: .3, c: '#ffffff' }); burst(f.x, f.y, 40, f.b, 7); if (Math.hypot(f.x - (ents.get(you)?.x ?? 0), f.y - (ents.get(you)?.y ?? 0)) < 12) { shakeUntil = now + 700; shakeAmp = 4; } } }, k * 50); break; }
     case 'pnova': { if (e) e.atkUntil = now + f.d; sfx('charge', { d: f.d }); const N = Math.round(f.d / 40); for (let k = 0; k < N; k++) setTimeout(() => { if (!running) return; const c = ents.get(f.id) ?? f, u = k / N; for (let i = 0; i < 4; i++) { const an = Math.random() * 6.283, R = f.r * (1 - u) + .4; parts.push({ x: c.x + Math.cos(an) * R, y: c.y + Math.sin(an) * R * .7 - .4, vx: -Math.cos(an) * R * 2, vy: -Math.sin(an) * R * 1.4, life: 0, max: .35, c: i % 2 ? f.b : '#ffffff', s: 3 }); } }, k * 40); setTimeout(() => { if (running) sfx('boom'); }, f.d); break; }
     case 'twister': { if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 300; } sfx('twister', { d: f.d }); const N = Math.round(f.d / 35); for (let k = 0; k <= N; k++) setTimeout(() => { if (!running) return; const u = k / N, x = f.x + (f.tx - f.x) * u, y = f.y + (f.ty - f.y) * u; for (let i = 0; i < 6; i++) { const h = Math.random() * 1.8, an = k * .9 + i * 1.05, R = .25 + h * .45; parts.push({ x: x + Math.cos(an) * R, y: y - h + Math.sin(an) * R * .3, vx: -Math.sin(an) * 2.4, vy: -.8, life: 0, max: .32, c: i % 3 ? f.b : '#ffffff', s: i % 3 ? 3 : 4 }); } }, k * 35); break; }
     case 'tele': { for (const [x, y] of [[f.fx, f.fy], [f.x, f.y]]) { rings.push({ x, y, r: 1.2, t: 0, max: .35, c: f.b }); burst(x, y - .5, 22, f.b, 4); } const me2 = ents.get(f.id); if (me2) { me2.x = f.x; me2.y = f.y; me2.snaps = []; if (f.id === you) pred = null; } sfx('teleport'); break; }
     case 'spin': if (e) e.atkUntil = now + 300; rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .35, c: '#ffe08a' }); burst(f.x, f.y, 26, '#ffd76a', 6); sfx('spin'); break;
     case 'dash': for (let i = 0; i < 14; i++) { const u = i / 14; parts.push({ x: f.fx + (f.x - f.fx) * u, y: f.fy + (f.y - f.fy) * u, vx: 0, vy: 0, life: 0, max: .4, c: '#ffcf6a', s: 5 }); } sfx('dash'); break;
-    case 'die': burst(f.x, f.y - .3, 26, '#d8f4ff', 5); sfx('mobdie'); break;
+    case 'die': burst(f.x, f.y - .3, 26, '#d8f4ff', 5); sfx('mobdie', { kind: voiceOf(e?.info?.mob), you: e ? Math.hypot(e.x - (ents.get(you)?.x ?? 0), e.y - (ents.get(you)?.y ?? 0)) < 8 : false }); break;
     case 'lvl': for (let i = 0; i < 70; i++) { const an = Math.random() * 6.283, r0 = Math.random() * .7; parts.push({ x: f.x + Math.cos(an) * r0, y: f.y + Math.sin(an) * r0 * .5, vx: Math.cos(an) * .6, vy: -3 - Math.random() * 4, life: 0, max: 1.1, c: i % 3 ? '#ffe08a' : '#ffffff', s: i % 4 ? 3 : 5 }); } rings.push({ x: f.x, y: f.y, r: 2.6, t: 0, max: .9, c: '#ffd76a' }, { x: f.x, y: f.y, r: 1.6, t: 0, max: .6, c: '#fff2b0' }); if (f.id === you) texts.push({ x: f.x, y: f.y - 1.6, s: 'LEVEL UP!', c: '#ffd76a', t: 0, big: true }); break;
     case 'spirits': { if (e) e.atkUntil = now + 300; rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: f.d / 1000, c: f.b }); sfx('spirits', { d: 700 });
       const N = Math.round(f.d / 45); for (let k = 0; k < N; k++) setTimeout(() => { if (!running) return; const c = ents.get(f.id) ?? f, u = k / N;
@@ -226,7 +237,7 @@ function effect(f: any) {
         rings.push({ x: bx, y: by, r: .9, t: 0, max: .5, c: f.b }); burst(bx, by - .3, 8, f.b, 2); }, i * 90); break; }
     case 'buff': rings.push({ x: f.x, y: f.y, r: 1.8, t: 0, max: .5, c: f.b }); burst(f.x, f.y - .4, 24, f.b, 3); sfx('buff'); break;
     case 'up': if (f.ok) { for (let i = 0; i < 40; i++) parts.push({ x: f.x + (Math.random() - .5), y: f.y, vx: 0, vy: -3 - Math.random() * 3, life: 0, max: .8, c: '#ffe08a', s: 3 }); sfx('success'); } else { burst(f.x, f.y - .4, 20, '#8a7a9a', 3); sfx('fail'); } break;
-    case 'loot': { texts.push({ x: f.x, y: f.y - .4, s: `Coleta ×${f.n}`, c: '#ffe08a', t: 0, big: false }); burst(f.x, f.y - .3, 8, '#ffe08a', 2); sfx('coin', { n: f.n }); break; }
+    case 'loot': { texts.push({ x: f.x, y: f.y - .4, s: `Coleta ×${f.n}`, c: '#ffe08a', t: 0, big: false }); burst(f.x, f.y - .3, 8, '#ffe08a', 2); sfx('pickup', { n: f.n }); break; }
     case 'heal': burst(f.x, f.y - .4, 10, '#7dffa1', 2); sfx('heal'); break;
     case 'nova': rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: f.d / 1000, c: f.b ?? '#7fe3ff', tele: true }); sfx('charge', { d: f.d }); setTimeout(() => { if (running) { rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .4, c: f.b ?? '#d9f7ff' }); burst(f.x, f.y, 70, f.b ?? '#bdf0ff', 12); sfx('boom'); } }, f.d); break;
   }

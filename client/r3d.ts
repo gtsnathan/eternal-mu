@@ -126,12 +126,37 @@ function tex(c: Cv, keep = true) {
 
 // ---------- detalhes do chão (0.53): tufos de grama, flores, pedrinhas, cristais e brasas, em poucas chamadas de desenho ----------
 const TUFT = (() => { const parts: THREE.BufferGeometry[] = []; for (let i = 0; i < 4; i++) { const g = new THREE.ConeGeometry(.04, .36, 4, 1, true); g.translate(0, .16, 0); g.rotateZ((i - 1.5) * .28); g.rotateY(i * 1.7); g.translate(Math.cos(i * 1.7) * .05, 0, Math.sin(i * 1.7) * .05); parts.push(g.index ? g.toNonIndexed() : g); } const m = mergeGeometries(parts); parts.forEach(g => g.dispose()); return m; })();
+const MUSH = (() => { const st = new THREE.CylinderGeometry(.025, .035, .14, 6).translate(0, .07, 0), cap = new THREE.SphereGeometry(.09, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, .7, 1).translate(0, .13, 0); const m = mergeGeometries([st.toNonIndexed(), cap.toNonIndexed()]); st.dispose(); cap.dispose(); return m; })();
+const BONE = (() => { const sh = new THREE.CylinderGeometry(.018, .018, .3, 5).rotateZ(Math.PI / 2).translate(0, .03, 0), a = new THREE.SphereGeometry(.035, 6, 4).translate(-.15, .03, 0), b = new THREE.SphereGeometry(.035, 6, 4).translate(.15, .03, 0); const m = mergeGeometries([sh.toNonIndexed(), a.toNonIndexed(), b.toNonIndexed()]); [sh, a, b].forEach(g => g.dispose()); return m; })();
 const PEBBLE = new THREE.DodecahedronGeometry(.09, 0), CRYST = new THREE.ConeGeometry(.07, .4, 5).translate(0, .2, 0), FLOWER = new THREE.IcosahedronGeometry(.05, 0), MOUND = new THREE.SphereGeometry(.3, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
+type ThemeItem = [THREE.BufferGeometry, number, string[], boolean];
+/** O que brota no chão de cada região: cogumelos no pântano, ossos na necrópole, brasas no vulcão, cristais no abismo. */
+const THEME: Record<string, { n: number; items: ThemeItem[] }> = {
+  pantano: { n: .06, items: [[MUSH, 1.1, ['#b6f06a', '#7dd65a'], true], [MUSH, 1.4, ['#6a4a3a', '#8a5a40'], false], [TUFT, 1.3, ['#3a5a2a'], false]] },
+  eldergrove: { n: .03, items: [[MUSH, 1, ['#ff5a4a', '#ffd76a'], false], [MUSH, .9, ['#9fe8ff'], true]] },
+  sombria: { n: .05, items: [[MUSH, 1.2, ['#7dffd0', '#8ad0ff'], true], [BONE, 1, ['#cfc6b0'], false]] },
+  necropole: { n: .06, items: [[BONE, 1.2, ['#d8d0bc', '#bfb6a0'], false], [PEBBLE, 1.6, ['#5a5a62'], false], [FLOWER, 1.4, ['#9fffe0'], true]] },
+  frostvale: { n: .03, items: [[CRYST, 1.3, ['#bfeaff', '#e8f6ff'], true]] }, cume: { n: .05, items: [[CRYST, 1.6, ['#bfeaff', '#ffffff'], true], [MOUND, .8, ['#f2f8ff'], false]] },
+  infernal: { n: .05, items: [[PEBBLE, 1.5, ['#ff6a1c', '#ffb13d'], true], [CRYST, 1, ['#3a2020'], false]] },
+  vulcao: { n: .07, items: [[PEBBLE, 1.6, ['#ff6a1c', '#ff3a1a'], true], [PEBBLE, 2, ['#2a2024'], false], [CRYST, 1.2, ['#3a2a28'], false]] },
+  forja: { n: .05, items: [[PEBBLE, 1.4, ['#ff8a2a', '#ffd76a'], true], [CRYST, 1, ['#4a3a30'], false]] },
+  caos: { n: .06, items: [[CRYST, 1.4, ['#ff3a5a', '#ff8a2a'], true], [PEBBLE, 1.6, ['#2a1a22'], false]] },
+  rubra: { n: .06, items: [[CRYST, 1.3, ['#ff3a4a', '#a01a2a'], true], [BONE, 1, ['#cfb6a8'], false]] },
+  abismo: { n: .06, items: [[CRYST, 1.6, ['#8ae8ff', '#a08aff'], true], [MUSH, 1.1, ['#8ae8ff'], true]] },
+  estrelas: { n: .05, items: [[CRYST, 1.8, ['#b07aff', '#8ad0ff', '#ffffff'], true], [FLOWER, 1.4, ['#ffffff'], true]] },
+  vazio: { n: .05, items: [[CRYST, 1.7, ['#c58bff', '#8ad0ff'], true], [PEBBLE, 1.4, ['#2a2040'], false]] },
+  celestial: { n: .05, items: [[FLOWER, 1.4, ['#fff1a8', '#ffffff'], true], [CRYST, 1.2, ['#fff6d8'], true]] },
+  jardim: { n: .07, items: [[FLOWER, 1.3, ['#ff8ab0', '#fff1a8', '#ffffff', '#b58cff'], false], [MUSH, .9, ['#ffffff'], true]] },
+  criador: { n: .05, items: [[CRYST, 1.5, ['#ffd76a', '#ffffff'], true], [FLOWER, 1.3, ['#fff8e0'], true]] },
+  dunas: { n: .04, items: [[BONE, 1.1, ['#e8dcc0'], false], [PEBBLE, 1.8, ['#b08a5a'], false]] },
+  ashen: { n: .05, items: [[BONE, 1, ['#9a9090'], false], [PEBBLE, 1.5, ['#ff7a2b'], true]] },
+};
 function decorate(m: GameMap, P: Pal) {
   let seed = 0; for (const ch of m.id) seed = seed * 31 + ch.charCodeAt(0) | 0; const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const dens = qual >= 2 ? 1 : .5, sets = new Map<THREE.BufferGeometry, { glow: boolean; items: number[] }>(); // x, y, z, escala, giro, r, g, b
   const add = (geo: THREE.BufferGeometry, x: number, z: number, sc: number, col: string, glow = false, y = 0) => { let st = sets.get(geo); if (!st) sets.set(geo, st = { glow, items: [] }); C.set(col); st.items.push(x, y, z, sc, rnd() * 6.3, C.r, C.g, C.b); };
   const leaf = shade(P.leaf[1], 18), leafD = shade(P.leaf[0], 6);
+  const halo: number[] = []; // brilho suave em volta do que brilha
   for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) {
     const id = j * m.w + i; if (m.solid[id]) continue; const t = m.tiles[id], x = i + .15 + rnd() * .7, z = j + .15 + rnd() * .7, q = rnd() / dens;
     if (t === T.GRASS) { if (q < .5) add(TUFT, x, z, 1 + rnd() * .7, rnd() < .5 ? leaf : leafD); else if (q < .57) add(FLOWER, x, z, 1, ['#ff6a8a', '#ffd76a', '#b58cff', '#ffffff'][rnd() * 4 | 0], false, .12); }
@@ -141,6 +166,8 @@ function decorate(m: GameMap, P: Pal) {
     else if (t === T.ASH) { if (q < .16) add(PEBBLE, x, z, .8 + rnd(), '#3a3236'); else if (q < .22) add(FLOWER, x, z, 1, '#ff7a2b', true, .04); }
     else if (t === T.SAND) { if (q < .1) add(PEBBLE, x, z, .7 + rnd() * .6, shade(P.rock, 10)); else if (q < .18) add(TUFT, x, z, .6, '#c9b060'); }
     else if (t === T.STONE || t === T.DIRT || t === T.DUNGEON || t === T.MARBLE) { if (q < .14) add(PEBBLE, x, z, .6 + rnd() * .8, t === T.MARBLE ? P.marble : P.rock); }
+    // detalhes próprios de cada região (0.55)
+    const th = THEME[m.id]; if (th && !m.safe && t !== T.WATER && t !== T.LAVA && t !== T.CLOUD && q >= .14 && q < .14 + th.n * 2.4) { const k = th.items[rnd() * th.items.length | 0]; const col = k[2][rnd() * k[2].length | 0]; add(k[0], x, z, k[1] * 1.5 * (.7 + rnd() * .6), col, k[3]); if (k[3] && halo.length < 1800) { C.set(col); halo.push(x, .18, z, C.r, C.g, C.b); } }
   }
   for (const [geo, st] of sets) {
     const n = st.items.length / 8; if (!n) continue;
@@ -149,6 +176,10 @@ function decorate(m: GameMap, P: Pal) {
     for (let k = 0; k < n; k++) { const o = k * 8; M4.compose(P3.set(a[o], a[o + 1], a[o + 2]), Q.setFromEuler(E.set(0, a[o + 4], 0)), S3.setScalar(a[o + 3])); im.setMatrixAt(k, M4); im.setColorAt(k, C.setRGB(a[o + 5], a[o + 6], a[o + 7])); }
     im.receiveShadow = true; mapG.add(im); disposables.push(im);
   }
+  if (halo.length) { const n = halo.length / 6, pos = new Float32Array(n * 3), col = new Float32Array(n * 3); for (let k = 0; k < n; k++) { pos.set(halo.slice(k * 6, k * 6 + 3), k * 3); col.set(halo.slice(k * 6 + 3, k * 6 + 6), k * 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mt = new THREE.PointsMaterial({ size: .9, map: tex(glowSprite('#ffffff')), vertexColors: true, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
+    const pts = new THREE.Points(g, mt); pts.renderOrder = 2; mapG.add(pts); disposables.push(g, mt); }
 }
 
 // ---------- paleta de cada mundo ----------
@@ -343,7 +374,7 @@ function portal(x: number, y: number, P: Pal, s: GL, g: GL) {
 interface Mdl {
   g: THREE.Group; body: THREE.Object3D; legs: THREE.Object3D[]; arms: THREE.Object3D[]; head: THREE.Object3D | null; wings: THREE.Object3D[];
   mats: THREE.MeshLambertMaterial[]; geos: THREE.BufferGeometry[]; shadow: THREE.Mesh; h: number; hover: number; quad?: boolean; float?: boolean;
-  smooth?: boolean; spin?: boolean; pup?: MD.Puppet; atkT?: number; atkClip?: string; sig?: string; yaw?: number; lx?: number; lz?: number; die?: number; k?: string; pet?: Mdl; px?: number; pz?: number; spr?: THREE.Sprite; beam?: THREE.Mesh; glowC?: string | null; arch?: string; wb?: boolean; fly?: boolean; ghost?: boolean;
+  smooth?: boolean; spin?: boolean; ring?: THREE.Mesh; sparks?: THREE.Sprite[]; pup?: MD.Puppet; atkT?: number; atkClip?: string; sig?: string; yaw?: number; lx?: number; lz?: number; die?: number; k?: string; pet?: Mdl; px?: number; pz?: number; spr?: THREE.Sprite; beam?: THREE.Mesh; glowC?: string | null; arch?: string; wb?: boolean; fly?: boolean; ghost?: boolean;
 }
 const SHADOW_T = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!, gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(.6, 'rgba(0,0,0,.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return t; })();
 const SHADOW_M = new THREE.MeshBasicMaterial({ map: SHADOW_T, transparent: true, depthWrite: false });
@@ -662,9 +693,23 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       else if (armored || /skeleton|deathknight/.test(key)) { const w = mesh(md, BOX, lam(md, '#cfd8e3'), md.arms[1], 0, -.36, .25, .04, .04, .55); w.rotation.x = 0; }
       else if (robe) mesh(md, CYL, M2, md.arms[1], 0, -.3, .05, .02, .9, .02);
       if (a === 'angel') { const geo = new THREE.ShapeGeometry(wingShape(false)); md.geos.push(geo); const wm = new THREE.MeshLambertMaterial({ color: c3, side: THREE.DoubleSide, flatShading: true, emissive: new THREE.Color(c3), emissiveIntensity: .25 }); (wm as any).userData.glow = 1; md.mats.push(wm);
-        const root = new THREE.Group(); root.position.set(0, .8, -.12); b.add(root); for (const s of [-1, 1]) { const p = new THREE.Group(); root.add(p); const w = new THREE.Mesh(geo, wm); w.scale.set(s * .5, .5, .5); p.add(w); md.wings.push(p); } md.float = true; md.hover = .12; }
+        const root = new THREE.Group(); root.position.set(0, .8, -.12); b.add(root); for (const s of [-1, 1]) { const p = new THREE.Group(); root.add(p); if (roundOn) { smoothWing(md, p, s, .5, false, c3, wm, 1); mergeWing(md, p, c3, c3, 1); } else { const w = new THREE.Mesh(geo, wm); w.scale.set(s * .5, .5, .5); p.add(w); } md.wings.push(p); } md.float = true; md.hover = .12; }
       break; }
-    case 'beast': case 'griffin': {
+    case 'beast': case 'griffin': if (roundOn) { // corpo orgânico: tronco, peito e anca ovais, pescoço, focinho, orelhas, cauda e patas
+      md.quad = true; const furry = /wolf|hound|fenrir|beast/.test(key);
+      mesh(md, SPH, M1, b, 0, .5, -.02, .3, .27, .5); mesh(md, SPH, M1, b, 0, .55, .24, .27, .3, .26); mesh(md, SPH, M1, b, 0, .52, -.3, .25, .26, .24);
+      if (furry) mesh(md, SPH, M2, b, 0, .62, .3, .22, .22, .18); // juba/peito de pelo
+      mesh(md, CYL, M1, b, 0, .7, .38, .11, .26, .12, .7);
+      const hd = new THREE.Group(); hd.position.set(0, .78, .5); b.add(hd); md.head = hd;
+      mesh(md, SPH, M1, hd, 0, .02, 0, .16, .15, .17); mesh(md, SPH, M2, hd, 0, -.03, .15, .09, .08, .13); mesh(md, SPH0, lam(md, '#1a1418'), hd, 0, -.01, .27, .03, .025, .025);
+      for (const sx of [-1, 1]) { mesh(md, CONE, M1, hd, sx * .09, .17, -.03, .05, .13, .035, -.15, 0, sx * -.25); mesh(md, SPH0, EYE, hd, sx * .075, .05, .13, .028, .028, .018); }
+      if (furry) mesh(md, CONE, lam(md, '#f4f0e8'), hd, 0, -.08, .2, .015, .05, .015, Math.PI); // dente
+      if (key === 'pet_unicorn') { mesh(md, CONE, lam(md, '#ffe08a', true), hd, 0, .2, .12, .03, .26, .03, .55); for (let i = 0; i < 5; i++) mesh(md, SPH, lam(md, c3), b, 0, .82 - i * .05, .44 - i * .07, .07, .07, .06); }
+      const tail = new THREE.Group(); tail.position.set(0, .6, -.5); b.add(tail); if (furry) mesh(md, SPH, M2, tail, 0, .05, -.18, .08, .08, .22, -.6); else for (let i = 0; i < 3; i++) mesh(md, CYL, M2, tail, 0, i * .07, -.07 - i * .1, .035 - i * .006, .14, .035 - i * .006, -1 + i * .35);
+      md.legs = [[-.13, .26], [.13, .26], [-.13, -.28], [.13, -.28]].map(([x, z]) => { const p = new THREE.Group(); p.position.set(x, .44, z); b.add(p); mesh(md, CYL, M1, p, 0, -.1, 0, .07, .22, .08); mesh(md, CYL, M2, p, 0, -.3, 0, .05, .22, .05); mesh(md, SPH, M2, p, 0, -.42, .03, .07, .05, .08); return p; });
+      if (a === 'griffin') { const root = new THREE.Group(); root.position.set(0, .66, .05); b.add(root); for (const sx of [-1, 1]) { const p = new THREE.Group(); root.add(p); smoothWing(md, p, sx, .55, false, c2, lam(md, c2), 0); mergeWing(md, p, c2, c2, 0); md.wings.push(p); } }
+      break;
+    } else {
       md.quad = true; mesh(md, BOX, M1, b, 0, .48, 0, .32, .3, .72); const hd = new THREE.Group(); hd.position.set(0, .58, .4); b.add(hd); md.head = hd;
       mesh(md, BOX, M1, hd, 0, .04, .06, .24, .22, .26); mesh(md, BOX, M2, hd, 0, -.02, .22, .14, .12, .16); for (const s of [-1, 1]) { mesh(md, CONE, M2, hd, s * .08, .2, 0, .05, .12, .04); mesh(md, BOX, EYE, hd, s * .07, .08, .19, .04, .03, .01); }
       if (key === 'pet_unicorn') mesh(md, CONE, lam(md, '#ffe08a', true), hd, 0, .22, .16, .03, .22, .03, .6);
@@ -822,7 +867,7 @@ const DIR_YAW = [0, Math.PI, Math.PI / 2, -Math.PI / 2];
 const angD = (a: number, b: number) => ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
 const tRing = new THREE.Mesh(new THREE.RingGeometry(.8, 1, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff5a5a, transparent: true, depthWrite: false }));
 tRing.renderOrder = 2; entG.add(tRing);
-const beamGeo = new THREE.PlaneGeometry(.22, 1).translate(0, .5, 0);
+const beamGeo = new THREE.PlaneGeometry(.22, 1).translate(0, .5, 0), dropRingGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 interface EntLike { id: number; k: string; info: any; x: number; y: number; hp: number; dir: number; moving: boolean; anim: number; atkUntil: number; flash?: number }
 export interface SyncOpts { you: number; target: number; ts: number; dt: number; lookOf: (e: EntLike) => Look }
 function sigOf(e: EntLike, look: Look | null) {
@@ -831,7 +876,18 @@ function sigOf(e: EntLike, look: Look | null) {
   if (e.k === 'd') return `${e.info.key}|${e.info.rarity}|${e.info.pl}`;
   return e.k + (e.info.mob ?? '');
 }
+/** Anjo e diabinho de estimação com os modelos prontos, pequenos, com asas, auréola ou chifres. */
+function puppetPet(key: string): Mdl | null {
+  const angel = key === 'pet_angel', p = MD.puppet(angel ? 'mage' : 'rogue_hooded', .75, angel ? '#fff4d8' : '#e0503a', null, angel ? .55 : .75, angel ? { h0: 200, h1: 330, to: '#f2e6c4' } : { h0: 120, h1: 200, to: '#8a1a1a' }, angel); if (!p) return null;
+  const md = puppetMdl(p, .75); md.shadow.scale.set(.45, 1, .35); const hd = MD.attach(p, p.head);
+  if (hd && angel) mesh(md, TOR, glowM(md, '#ffe08a'), hd, 0, .43, 0, .13, .13, .13, Math.PI / 2);
+  if (hd && !angel) for (const sx of [-1, 1]) mesh(md, CONE, lam(md, '#2a1010'), hd, sx * .12, .4, .03, .03, .13, .03, 0, 0, -sx * .5);
+  const root = new THREE.Group(); root.position.set(0, .5, -.12); md.body.add(root);
+  for (const sx of [-1, 1]) { const w = new THREE.Group(); root.add(w); smoothWing(md, w, sx, .38, !angel, angel ? '#fff8e0' : '#5a1a1a', lam(md, angel ? '#fff8e0' : '#5a1a1a'), 1); mergeWing(md, w, angel ? '#fff8e0' : '#5a1a1a', angel ? '#ffe08a' : '#ff5a2a', 1); md.wings.push(w); }
+  md.fly = true; return md;
+}
 function petModel(key: string): Mdl {
+  if (key === 'pet_angel' || key === 'pet_imp') { const pm = puppetPet(key); if (pm) return pm; }
   const sp = petSprites(key)[0][0], cols = sampleCols(key, sp), md = creature(key, cols, .55);
   md.fly = key === 'pet_angel' || key === 'pet_imp' || key === 'pet_dragon'; bakeModel(md); return md;
 }
@@ -850,10 +906,16 @@ function buildRaw(e: EntLike, look: Look | null): Mdl {
   // item caído: ícone de frente para a câmera e, se raro, um feixe de luz
   const md = newMdl(), d = e.info.key ? ITEMS[e.info.key] : null;
   if (!(d && dropModel(md, d))) { const sm = new THREE.SpriteMaterial({ map: tex(icon(e.info.key ?? null)), transparent: true, alphaTest: .3 }); const spr = new THREE.Sprite(sm); spr.scale.set(.85, .85, 1); md.body.add(spr); md.spr = spr; }
-  if (e.info.rarity || d?.set || d?.kind === 'box' || (e.info.pl ?? 0) >= 9) {
-    const col = e.info.rarity ? RARITY[e.info.rarity].color : d?.kind === 'box' ? d.blade! : (e.info.pl ?? 0) >= 9 ? '#ff9de6' : '#ffd76a';
-    const bm = new THREE.MeshBasicMaterial({ color: col, map: tex(glowSprite(col)), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity: .8 });
-    const beam = new THREE.Mesh(beamGeo, bm); beam.scale.set(e.info.rarity === 4 ? 2.4 : 1.6, e.info.rarity === 4 ? 4.4 : 2.8, 1); md.g.add(beam); md.beam = beam;
+  // brilho no chão na cor da raridade (ou do +, do set, do baú), faíscas girando e feixe de luz cruzado nos melhores
+  const pl = e.info.pl ?? 0, rar = e.info.rarity ?? 0, special = rar > 0 || !!d?.set || d?.kind === 'box' || d?.kind === 'jewel' || d?.kind === 'wings' || pl >= 7;
+  const col = rar ? RARITY[rar].color : d?.kind === 'box' ? d.blade! : pl >= 9 ? '#ff9de6' : pl >= 7 ? '#ffe08a' : d?.set ? '#ffd76a' : d?.kind === 'jewel' ? d.blade ?? '#8affd8' : d?.kind === 'wings' ? d.blade ?? '#bfe0ff' : '#fff4d8';
+  { const rm = new THREE.MeshBasicMaterial({ color: col, map: tex(glowSprite(col)), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: special ? .9 : .45, fog: false });
+    const ring = new THREE.Mesh(dropRingGeo, rm); ring.position.y = .03; ring.scale.setScalar(special ? 1.5 : 1); md.g.add(ring); md.ring = ring; }
+  if (special) { md.sparks = []; const n = rar >= 3 || pl >= 9 ? 6 : 4; for (let i = 0; i < n; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(glowSprite(col)), color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); sp.scale.setScalar(.22); md.g.add(sp); md.sparks.push(sp); md.mats.push(sp.material as any); } }
+  if (rar >= 2 || d?.set || d?.kind === 'box' || pl >= 9) {
+    const bm = new THREE.MeshBasicMaterial({ color: col, map: tex(glowSprite(col)), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity: .8, fog: false });
+    const beam = new THREE.Mesh(beamGeo, bm); beam.scale.set(rar === 4 ? 2.4 : 1.6, rar === 4 ? 4.4 : 2.8, 1); md.g.add(beam); md.beam = beam;
+    const b2 = new THREE.Mesh(beamGeo, bm); b2.rotation.y = Math.PI / 2; beam.add(b2);
   }
   md.h = 1; md.shadow.scale.set(.6, 1, .4); return md;
 }
@@ -881,7 +943,10 @@ export function syncEnts(ents: Map<number, EntLike>, o: SyncOpts) {
 }
 function animate(md: Mdl, e: EntLike, o: SyncOpts) {
   const ts = o.ts, dt = o.dt, vx = e.x - (md.lx ?? e.x), vz = e.y - (md.lz ?? e.y); md.lx = e.x; md.lz = e.y;
-  if (e.k === 'd') { md.g.position.set(e.x, 0, e.y); md.body.position.y = .55 + Math.sin(ts / 220 + e.id) * .07; if (md.spin) md.body.rotation.y = ts / 900 + e.id; md.shadow.position.set(e.x, .02, e.y); if (md.beam) { md.beam.quaternion.copy(cam.quaternion); md.beam.rotation.set(0, Math.atan2(cam.position.x - e.x, cam.position.z - e.y), 0); (md.beam.material as THREE.MeshBasicMaterial).opacity = .55 + Math.sin(ts / 180) * .2; } return; }
+  if (e.k === 'd') { md.g.position.set(e.x, 0, e.y); md.body.position.y = .55 + Math.sin(ts / 220 + e.id) * .07; if (md.spin) md.body.rotation.y = ts / 900 + e.id; md.shadow.position.set(e.x, .02, e.y); if (md.beam) { md.beam.rotation.set(0, ts / 1400, 0); (md.beam.material as THREE.MeshBasicMaterial).opacity = .55 + Math.sin(ts / 180) * .2; }
+    if (md.ring) { const k = 1 + Math.sin(ts / 300 + e.id) * .08; md.ring.scale.set(md.ring.userData.s ??= md.ring.scale.x, 1, 1); md.ring.scale.setScalar(md.ring.userData.s * k); md.ring.position.set(0, .03, 0); }
+    if (md.sparks) md.sparks.forEach((sp, i) => { const a = ts / 700 + i / md.sparks!.length * Math.PI * 2 + e.id, r = .45 + Math.sin(ts / 400 + i) * .08; sp.position.set(Math.cos(a) * r, .35 + ((ts / 900 + i * .37) % 1) * 1.1, Math.sin(a) * r); (sp.material as THREE.SpriteMaterial).opacity = 1 - ((ts / 900 + i * .37) % 1); });
+    return; }
   const moving = Math.hypot(vx, vz) > .002;
   let want = md.yaw ?? 0;
   if (moving) want = Math.atan2(vx, vz); else if (ts < e.atkUntil) want = DIR_YAW[e.dir] ?? want;
@@ -910,7 +975,7 @@ function animate(md: Mdl, e: EntLike, o: SyncOpts) {
     if (md.px === undefined || Math.hypot(tx - md.px, tz - (md.pz ?? 0)) > 6) { md.px = tx; md.pz = tz; } else { md.px += (tx - md.px) * Math.min(1, dt * 4.5); md.pz! += (tz - md.pz!) * Math.min(1, dt * 4.5); }
     const pv = Math.hypot(tx - md.px, tz - md.pz!), fl = p.fly ? .9 + Math.sin(ts / 300 + e.id) * .12 : 0; p.g.position.set(md.px, fl, md.pz!); p.shadow.position.set(md.px, .03, md.pz!);
     const pw = pv > .08 ? Math.atan2(tx - md.px, tz - md.pz!) : (md.yaw ?? 0); p.yaw = (p.yaw ?? 0) + angD(p.yaw ?? 0, pw) * Math.min(1, dt * 8); p.g.rotation.y = p.yaw;
-    p.legs.forEach((l, i) => { l.rotation.x = pv > .08 && !p.fly ? Math.sin(ts / 80 + i * Math.PI) * .6 : 0; }); if (p.wings.length) p.wings.forEach((w, i) => { w.rotation.y = (i ? 1 : -1) * (.55 + Math.sin(ts / 90) * .5); }); }
+    p.legs.forEach((l, i) => { l.rotation.x = pv > .08 && !p.fly ? Math.sin(ts / 80 + i * Math.PI) * .6 : 0; }); if (p.pup) p.pup.mixer.update(dt); if (p.wings.length) p.wings.forEach((w, i) => { w.rotation.y = (i ? 1 : -1) * (.55 + Math.sin(ts / 90) * .5); }); }
 }
 /** Silhueta do seu personagem: aparece só onde ele está escondido atrás de casas, árvores e paredes. */
 const GHOST = new THREE.MeshBasicMaterial({ color: 0xcfe8ff, transparent: true, opacity: .4, depthWrite: false, depthFunc: THREE.GreaterDepth, fog: false });
@@ -966,10 +1031,21 @@ export function syncFx(f: FxState) {
 
 // ---------- luz, clima e desenho ----------
 const DAY_SKY = new THREE.Color('#fff4e0'), C2 = new THREE.Color(), C3 = new THREE.Color();
+/** Cor da luz de cada região (céu, chão, sol): cada mapa ganha o seu clima. */
+const MAP_LIGHT: Record<string, [string, string, string]> = {
+  frostvale: ['#e8f2ff', '#5a6a80', '#f0f6ff'], cume: ['#e0eeff', '#4a5a74', '#ffffff'], eldergrove: ['#f0ffe0', '#3a5030', '#fff0c0'],
+  infernal: ['#ffd8c0', '#4a2018', '#ffb080'], ashen: ['#e0dcf0', '#2a2634', '#d8d0f0'], dunas: ['#fff0d0', '#6a5030', '#ffe0a0'],
+  celestial: ['#fff8e8', '#6a6070', '#fff4d0'], pantano: ['#e0f0d0', '#2a3a20', '#e8f0c0'], vulcao: ['#ffd0b0', '#3a1810', '#ff9a60'],
+  necropole: ['#d0e4e8', '#1a2428', '#b8d0e0'], sombria: ['#d0dcf0', '#1a2030', '#b8c8f0'], abismo: ['#d0eaff', '#142030', '#a8d8ff'],
+  caos: ['#ffd0d8', '#3a1018', '#ff8a7a'], rubra: ['#ffd8d8', '#3a1418', '#ffb0a0'], jardim: ['#fffaf0', '#5a6040', '#fff4d8'],
+  forja: ['#ffe0c8', '#3a2014', '#ffb070'], estrelas: ['#e0d8ff', '#1a1838', '#c8c0ff'], criador: ['#fffbe8', '#6a6050', '#fff0c0'],
+  vazio: ['#e8d8ff', '#1a1430', '#c8a8ff'],
+};
 export function setAmbience(night: number, nightRGB: [number, number, number], fog: string | null, bright = 1, fogK = 1) {
   C2.setRGB(nightRGB[0] / 255, nightRGB[1] / 255, nightRGB[2] / 255, THREE.SRGBColorSpace);
-  hemi.color.copy(DAY_SKY).lerp(C2, night); hemi.groundColor.set('#4a4232').lerp(C3.set('#151325'), night);
-  hemi.intensity = (1.75 - night * .75) * bright; sun.intensity = (2.3 - night * 1.45) * bright; sun.color.set('#ffe6c0').lerp(C3.set('#7a8ad0'), night);
+  const ml = curMap ? MAP_LIGHT[curMap.id] : undefined;
+  hemi.color.copy(ml ? C3.set(ml[0]) : DAY_SKY).lerp(C2, night); hemi.groundColor.set(ml ? ml[1] : '#4a4232').lerp(C3.set('#151325'), night);
+  hemi.intensity = (1.75 - night * .75) * bright; sun.intensity = (2.3 - night * 1.45) * bright; sun.color.set(ml ? ml[2] : '#ffe6c0').lerp(C3.set('#7a8ad0'), night);
   const fc = fog ? new THREE.Color(fog).lerp(C3.set('#0a0814'), .3 + night * .3) : new THREE.Color('#0a0814');
   if (!S.fog) S.fog = new THREE.Fog(fc, 30, 90); (S.fog as THREE.Fog).color.copy(fc); S.background = fc.clone().multiplyScalar(.5);
   (S.fog as THREE.Fog).near = lastD * (fogK < 1 ? .55 : 1.15) ; (S.fog as THREE.Fog).far = lastD * (fog ? 2.4 : 3.2) * fogK;

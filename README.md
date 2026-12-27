@@ -1,4 +1,4 @@
-# Eternal MU · versão 0.54
+# Eternal MU · versão 0.55
 
 MMORPG em 3D (Three.js) com servidor autoritativo em Cloudflare Workers, Durable Objects (um por mapa) e D1.
 
@@ -66,6 +66,12 @@ O painel edita taxas de XP, moedas, drops e joias, cada monstro, as chances das 
 - `migrations/`: esquema do banco
 
 Depois de alterar `client/` ou `shared/`, rode `npm run build`.
+
+## Novidades da 0.55
+
+- Itens no chão com brilho na cor da raridade, faíscas e feixe de luz nos mais raros.
+- Sons gravados (gerados no ElevenLabs, em `public/sfx/`) para pegar item, XP, subir de nível, morrer e a morte de cada tipo de monstro; sem o arquivo, toca o som sintetizado.
+- Pets novos (anjo e diabinho animados, Fenrir e Unicórnio com corpo de bicho), lobos e grifos refeitos, luz própria e detalhes no chão de cada região.
 
 ## Novidades da 0.54
 
