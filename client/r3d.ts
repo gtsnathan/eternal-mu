@@ -2,19 +2,23 @@
 // aqui só se desenha o mundo — chão, paredes, objetos, personagens, monstros, itens e efeitos.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { T, trapUp, type GameMap, type Npc } from '../shared/world';
 import { ITEMS, SETS, MOBS, RARITY, glowTier } from '../shared/data';
 import { tile, icon, mobSprites, petSprites, mobSize, glowSprite, type Look, type Cv } from './art';
 
 /** Inclinação da câmera (rad). Com ~54°, um corpo de altura h aparece ~0,73·h acima dos pés no chão,
  *  o mesmo deslocamento que o jogo 2D usava para clicar em monstros e jogadores. */
-export const PITCH = 0.95;
-const COT = 1 / Math.tan(PITCH);
-const PART_H = 1.0;
+export const PITCH = 0.9;
+/** Câmera isométrica: olha o mapa na diagonal (45°), como no MU. */
+export const YAW = Math.PI / 4;
 
 let R: THREE.WebGLRenderer | null = null;
 const S = new THREE.Scene();
-const cam = new THREE.PerspectiveCamera(34, 1, 0.5, 260);
+const cam = new THREE.PerspectiveCamera(30, 1, 0.5, 300);
 const hemi = new THREE.HemisphereLight(0xfff4e0, 0x50483a, 1.6);
 const sun = new THREE.DirectionalLight(0xffe6c0, 2.2);
 const youLight = new THREE.PointLight(0xffdca0, 0, 9, 1.4);
@@ -23,7 +27,7 @@ S.add(hemi, sun, sun.target, youLight, ...pLights);
 for (const l of [hemi, sun, youLight, ...pLights]) l.layers.enableAll();
 const mapG = new THREE.Group(), entG = new THREE.Group(), fxG = new THREE.Group();
 S.add(mapG, entG, fxG);
-let cssW = 1, cssH = 1, shadowsOn = false, zoom = 1, curMap: GameMap | null = null;
+let cssW = 1, cssH = 1, shadowsOn = false, zoom = 1, curMap: GameMap | null = null, qual = 2, composer: EffectComposer | null = null, bloom: UnrealBloomPass | null = null;
 export let glCanvas: HTMLCanvasElement | null = null;
 
 export function initGL(over: HTMLCanvasElement): boolean {
@@ -32,38 +36,51 @@ export function initGL(over: HTMLCanvasElement): boolean {
   glCanvas = R.domElement; glCanvas.id = 'gl';
   Object.assign(glCanvas.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', display: 'block', zIndex: '0' });
   over.parentElement!.insertBefore(glCanvas, over);
-  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.0;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 120 });
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04; sun.shadow.camera.layers.enable(1);
   return true;
 }
+/** Qualidade: 0 Baixa, 1 Média, 2 Alta, 3 Ultra. */
 export function glSize(w: number, h: number, pr: number, quality: number) {
   if (!R) return; cssW = w; cssH = h; R.setPixelRatio(pr); R.setSize(w, h, false);
   cam.aspect = w / h; cam.updateProjectionMatrix(); shadowsOn = quality >= 2; sun.castShadow = shadowsOn;
+  const ms = quality >= 3 ? 2048 : 1024; if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); sun.shadow.map?.dispose(); (sun.shadow as any).map = null; }
+  R.shadowMap.type = quality >= 3 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   pMat.uniforms.scale.value = h * pr / (2 * Math.tan(cam.fov * Math.PI / 360));
+  qual = quality; for (const g of glowSprites) g.s.visible = quality >= 1;
+  if (quality >= 3) {
+    if (!composer) { composer = new EffectComposer(R); composer.addPass(new LayeredPass()); bloom = new UnrealBloomPass(new THREE.Vector2(w, h), .38, .4, .94); composer.addPass(bloom); composer.addPass(new OutputPass()); }
+    composer.setPixelRatio(pr); composer.setSize(w, h);
+  } else if (composer) { composer.dispose(); composer = null; bloom = null; }
 }
+export const quality = () => qual;
+/** Diagnóstico (console: EMU3D()): chamadas de desenho, triângulos, modelos. */
+export function stats() { return R ? { calls: R.info.render.calls, tris: R.info.render.triangles, geos: R.info.memory.geometries, tex: R.info.memory.textures, models: mdls.size, quality: qual, bloom: !!composer } : null; }
+/** Desenha as 4 camadas (mundo, sua silhueta, você, efeitos) dentro do pós-processamento. */
+class LayeredPass extends Pass { constructor() { super(); this.needsSwap = false; } render(r: THREE.WebGLRenderer, _w: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) { r.setRenderTarget(this.renderToScreen ? null : read); drawLayers(); } }
 export const setZoom = (z: number) => { zoom = Math.max(0.55, Math.min(1.7, z)); };
 export const getZoom = () => zoom;
 
 /** Posiciona a câmera seguindo o ponto (cx, cz) do mapa; devolve o centro já limitado às bordas. */
 export function placeCam(cx: number, cz: number, sx = 0, sy = 0): [number, number] {
   const vf = cam.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * cam.aspect);
-  const D = Math.max(11 / Math.tan(hf / 2), 6.6 * Math.sin(PITCH) / Math.tan(vf / 2)) * zoom;
-  if (curMap) {
-    const hw = D * Math.tan(hf / 2) * 0.9, up = D * Math.tan(vf / 2) / Math.sin(PITCH);
-    cx = curMap.w > hw * 2 ? Math.max(hw, Math.min(curMap.w - hw, cx)) : curMap.w / 2;
-    cz = curMap.h > up * 1.6 ? Math.max(up * 0.62, Math.min(curMap.h - up * 0.9, cz)) : curMap.h / 2;
-  }
-  cam.position.set(cx + sx, D * Math.sin(PITCH) + sy, cz + D * Math.cos(PITCH)); cam.lookAt(cx + sx * 0.5, 0, cz);
-  sun.position.set(cx - 16, 34, cz + 14); sun.target.position.set(cx, 0, cz);
-  return [cx, cz];
+  const D = Math.max(10.5 / Math.tan(hf / 2), 6.4 * Math.sin(PITCH) / Math.tan(vf / 2)) * zoom;
+  if (curMap) { const m = 5; cx = Math.max(m, Math.min(curMap.w - m, cx)); cz = Math.max(m, Math.min(curMap.h - m, cz)); }
+  const ox = Math.sin(YAW) * Math.cos(PITCH) * D, oz = Math.cos(YAW) * Math.cos(PITCH) * D;
+  cam.position.set(cx + ox + sx, D * Math.sin(PITCH) + sy, cz + oz - sx); cam.lookAt(cx + sx * 0.5, 0, cz - sx * .5);
+  sun.position.set(cx - 22, 36, cz - 6); sun.target.position.set(cx, 0, cz);
+  camT.x = cx; camT.z = cz; lastD = D; return [cx, cz];
 }
+const camT = { x: 0, z: 0 }; let lastD = 25;
 const V = new THREE.Vector3(), RC = new THREE.Raycaster(), PL = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), ND = new THREE.Vector2();
 /** Ponto do mundo (x, altura, z) → pixels CSS da tela. */
 export function project(x: number, h: number, z: number): [number, number, boolean] {
   V.set(x, h, z).project(cam); return [(V.x + 1) / 2 * cssW, (1 - V.y) / 2 * cssH, V.z > -1 && V.z < 1];
 }
+/** Quantos pixels da tela mede 1 tile de altura naquele ponto (para clicar em monstros pela tela). */
+export function pxScale(x: number, z: number) { const a = project(x, 0, z), b = project(x, 1, z); return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])); }
 /** Pixels CSS da tela → ponto no chão do mapa. */
 export function groundAt(px: number, py: number) {
   ND.set(px / cssW * 2 - 1, -(py / cssH) * 2 + 1); RC.setFromCamera(ND, cam);
@@ -82,7 +99,8 @@ type GL = THREE.BufferGeometry[];
 function put(list: GL, geo: THREE.BufferGeometry, col: string, x: number, y: number, z: number, sx: number, sy: number, sz: number, rx = 0, ry = 0, rz = 0) {
   const g = geo.index ? geo.toNonIndexed() : geo.clone(); g.deleteAttribute('uv');
   M4.compose(P3.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz)), S3.set(sx, sy, sz)); g.applyMatrix4(M4);
-  C.set(col); const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = C.r; a[i * 3 + 1] = C.g; a[i * 3 + 2] = C.b; }
+  C.set(col); const n = g.attributes.position.count, a = new Float32Array(n * 3), py = g.attributes.position;
+  for (let i = 0; i < n; i++) { const k = .62 + .38 * Math.min(1, Math.max(0, py.getY(i)) / 2.2); a[i * 3] = C.r * k; a[i * 3 + 1] = C.g * k; a[i * 3 + 2] = C.b * k; } // sombra de contato: mais escuro perto do chão
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); list.push(g);
 }
 const hash = (x: number, y: number) => ((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0);
@@ -189,6 +207,7 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
     let md: Mdl;
     if (n.id === 'prensa') md = press(); else if (n.id === 'bau') md = chestM();
     else { md = hero(npcLook(n)); if (n.id === 'artifice') addWings(md, 'wing_arcane_wizard_1'); }
+    bakeModel(md);
     md.g.position.set(n.x, 0, n.y); mapG.add(md.g); npcM.push({ m: md, n });
     md.shadow.position.set(n.x, 0.02, n.y); mapG.add(md.shadow);
   }
@@ -436,6 +455,29 @@ function creature(key: string, cols: [string, string, string], h: number, emiss:
   if (emiss) for (const m of md.mats) if (m.emissive && !(m as any).userData.glow) { m.emissive.set(emiss); m.emissiveIntensity = .35; }
   md.h = (md.float ? h + md.hover : h); const sw = md.quad ? h * 1.1 : h * .7; md.shadow.scale.set(sw, 1, sw * (md.quad ? 1.2 : .8)); md.hover *= h; return md;
 }
+/** Junta as peças de cada parte do corpo (pernas, braços, tronco...) num só desenho com cor por vértice:
+ *  de ~30 para ~8 chamadas de desenho por personagem, o que mais pesa no celular. */
+function bakeModel(md: Mdl) {
+  md.g.updateMatrixWorld(true);
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), groups = new Map<THREE.Object3D, THREE.Mesh[]>();
+  md.g.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh || !m.parent) return; const mt = m.material as THREE.MeshLambertMaterial;
+    if (!mt || mt.type !== 'MeshLambertMaterial' || mt.transparent || mt.side === THREE.DoubleSide || (mt as any).userData.glow || m.children.length || (m.geometry as any).type === 'ShapeGeometry') return;
+    let l = groups.get(m.parent); if (!l) groups.set(m.parent, l = []); l.push(m); });
+  const used = new Set<THREE.Material>(); let any = false;
+  for (const [parent, list] of groups) {
+    if (list.length < 2) continue;
+    const parts = list.map(m => { const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()); if (g.attributes.uv) g.deleteAttribute('uv'); m.updateMatrix(); g.applyMatrix4(m.matrix);
+      const c = (m.material as THREE.MeshLambertMaterial).color, n = g.attributes.position.count, a = new Float32Array(n * 3), wy = new THREE.Vector3();
+      for (let i = 0; i < n; i++) { wy.fromBufferAttribute(g.attributes.position, i).applyMatrix4(parent.matrixWorld); const k = .7 + .3 * Math.min(1, Math.max(0, wy.y / Math.max(.6, md.h))); a[i * 3] = c.r * k; a[i * 3 + 1] = c.g * k; a[i * 3 + 2] = c.b * k; }
+      g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (g.attributes.normal === undefined) g.computeVertexNormals(); return g; });
+    const merged = mergeGeometries(parts); parts.forEach(g => g.dispose()); if (!merged) continue;
+    for (const m of list) { m.removeFromParent(); used.add(m.material as THREE.Material); }
+    const mm = new THREE.Mesh(merged, mat); mm.castShadow = true; parent.add(mm); md.geos.push(merged); any = true;
+  }
+  if (!any) { mat.dispose(); return; }
+  const still = new Set<THREE.Material>(); md.g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) still.add(m.material as THREE.Material); });
+  md.mats = md.mats.filter(m => { if (used.has(m) && !still.has(m)) { m.dispose(); return false; } return true; }); md.mats.push(mat);
+}
 function disposeMdl(md: Mdl) {
   md.g.removeFromParent(); md.shadow.removeFromParent();
   for (const m of md.mats) m.dispose(); for (const g of md.geos) if (!sharedGeo.has(g)) g.dispose();
@@ -454,21 +496,21 @@ interface EntLike { id: number; k: string; info: any; x: number; y: number; hp: 
 export interface SyncOpts { you: number; target: number; ts: number; dt: number; lookOf: (e: EntLike) => Look }
 function sigOf(e: EntLike, look: Look | null) {
   if (e.k === 'p') return JSON.stringify(look) + '|' + (e.info.wings ?? '') + '|' + (e.info.pet ?? '');
-  if (e.k === 'm') return `${e.info.mob}|${e.info.g ? 1 : 0}|${e.info.wb ? 1 : 0}`;
+  if (e.k === 'm') return `${e.info.mob}|${e.info.g ? 1 : 0}|${e.info.wb ? 1 : 0}|${e.info.h ? 1 : 0}`;
   if (e.k === 'd') return `${e.info.key}|${e.info.rarity}|${e.info.pl}`;
   return e.k + (e.info.mob ?? '');
 }
 function petModel(key: string): Mdl {
   const sp = petSprites(key)[0][0], cols = sampleCols(key, sp), md = creature(key, cols, .55);
-  md.fly = key === 'pet_angel' || key === 'pet_imp' || key === 'pet_dragon'; return md;
+  md.fly = key === 'pet_angel' || key === 'pet_imp' || key === 'pet_dragon'; bakeModel(md); return md;
 }
 function build(e: EntLike, look: Look | null): Mdl {
-  if (e.k === 'p') { const md = hero(look!); if (e.info.wings) addWings(md, e.info.wings); if (e.info.pet) { md.pet = petModel(e.info.pet); entG.add(md.pet.g); entG.add(md.pet.shadow); } return md; }
+  if (e.k === 'p') { const md = hero(look!); if (e.info.wings) addWings(md, e.info.wings); bakeModel(md); if (e.info.pet) { md.pet = petModel(e.info.pet); entG.add(md.pet.g); entG.add(md.pet.shadow); } return md; }
   if (e.k === 'm') {
     const key = e.info.mob, sz = mobSize(key) / 32;
     const cols: [string, string, string] = e.info.g ? ['#d9a62a', '#a8761a', '#fff2a0'] : sampleCols(key, mobSprites(key)[0][0]);
-    const md = creature(key, cols, 1.75 * Math.pow(sz / 1.75, .6) * (e.info.wb ? 1.4 : 1), e.info.g ? '#a07010' : e.info.wb ? '#801010' : null);
-    md.wb = !!e.info.wb; return md;
+    const md = creature(key, cols, 1.75 * Math.pow(sz / 1.75, .6) * (e.info.wb ? 1.4 : e.info.h ? 1.1 : 1), e.info.g ? '#a07010' : e.info.wb ? '#801010' : e.info.h ? '#40106a' : null);
+    md.wb = !!e.info.wb; bakeModel(md); return md;
   }
   if (e.k === 's') { const c = e.info.mob === 'wisp' ? '#6dff9c' : '#a04dff'; return creature(e.info.mob === 'wisp' ? 'wisp' : 'shade', [c, shade(c, -40), '#ffffff'], .9, null); }
   // item caído: ícone de frente para a câmera e, se raro, um feixe de luz
@@ -523,7 +565,7 @@ function animate(md: Mdl, e: EntLike, o: SyncOpts) {
   if (md.arch === 'slime' || md.arch === 'toad') { const s = 1 + Math.sin(ts / 160 + e.id) * .06; md.body.scale.y = md.body.scale.x * s; }
   if (md.wings.length) { const f = Math.sin(ts / (moving ? 80 : 160) + e.id) * (md.float ? .5 : .28); md.wings.forEach((w, i) => { w.rotation.y = (i ? 1 : -1) * (.55 + f); }); }
   // brilho: acerto (branco), melhoria +7 a +15 e monstros dourados/despertos
-  const flash = ts < (e.flash ?? 0), tier = e.k === 'p' ? glowTier(e.info.plus ?? 0) : null, base = e.info?.g ? '#a07010' : md.wb ? '#801010' : null;
+  const flash = ts < (e.flash ?? 0), tier = e.k === 'p' ? glowTier(e.info.plus ?? 0) : null, base = e.info?.g ? '#a07010' : md.wb ? '#801010' : e.info?.h ? '#40106a' : null;
   const key = flash ? 'f' : tier ? 't' : base ?? '-';
   if (key !== md.glowC || tier) { md.glowC = key; for (const m of md.mats) { if (!m.emissive || (m as any).userData.glow) continue;
     if (flash) { m.emissive.set('#ffffff'); m.emissiveIntensity = .7; } else if (tier) { m.emissive.set(tier); m.emissiveIntensity = .16 + Math.sin(ts / 260) * .1; } else if (base) { m.emissive.set(base); m.emissiveIntensity = .35; } else { m.emissive.set('#000000'); m.emissiveIntensity = 0; } } }
@@ -578,20 +620,20 @@ export function syncFx(f: FxState) {
     const m = poolGet('bolt', bi, BOX), mt = m.material as THREE.MeshBasicMaterial; mt.color.set(b.c); mt.opacity = .95; m.position.set((hx + tx) / 2, 1, (hz + tz) / 2); m.scale.set(.09, .09, L); m.rotation.set(0, Math.atan2(hx - tx, hz - tz), 0);
     let h = boltHeads[bi]; if (!h) { h = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); h.scale.set(1.1, 1.1, 1); h.layers.set(3); fxG.add(h); boltHeads[bi] = h; } h.visible = true; (h.material as THREE.SpriteMaterial).map = tex(glowSprite(b.c.length === 7 ? b.c : '#ffffff')); h.position.set(hx, 1, hz); bi++; }
   for (let i = bi; i < pool.bolt.length; i++) { pool.bolt[i].visible = false; if (boltHeads[i]) boltHeads[i].visible = false; }
-  let n = 0; for (const p of f.parts) { if (n >= PMAX) break; const c = rgb(p.c), i = n * 3; pPos[i] = p.x; pPos[i + 1] = PART_H; pPos[i + 2] = p.y + PART_H * COT; pCol[i] = c[0]; pCol[i + 1] = c[1]; pCol[i + 2] = c[2]; pSize[n] = p.s / 32 * 1.9; pAlpha[n] = 1 - p.life / p.max; n++; }
+  let n = 0; for (const p of f.parts as (FxState['parts'][number] & { by?: number })[]) { if (n >= PMAX) break; if (p.by === undefined) p.by = p.y + .55; const c = rgb(p.c), i = n * 3; pPos[i] = p.x; pPos[i + 1] = Math.max(.06, p.by - p.y); pPos[i + 2] = p.by; pCol[i] = c[0]; pCol[i + 1] = c[1]; pCol[i + 2] = c[2]; pSize[n] = p.s / 32 * 1.9; pAlpha[n] = 1 - p.life / p.max; n++; }
   pGeo.setDrawRange(0, n); for (const k of ['position', 'pcol', 'psize', 'palpha']) (pGeo.attributes[k] as THREE.BufferAttribute).needsUpdate = true;
   if (f.marker) { const u = f.marker.t / .5; markM.visible = true; markM.position.set(f.marker.x, .05, f.marker.y); markM.scale.setScalar(1.6 - u * .9); (markM.material as THREE.MeshBasicMaterial).opacity = 1 - u; } else markM.visible = false;
 }
 
 // ---------- luz, clima e desenho ----------
 const DAY_SKY = new THREE.Color('#fff4e0'), C2 = new THREE.Color(), C3 = new THREE.Color();
-export function setAmbience(night: number, nightRGB: [number, number, number], fog: string | null, bright = 1) {
+export function setAmbience(night: number, nightRGB: [number, number, number], fog: string | null, bright = 1, fogK = 1) {
   C2.setRGB(nightRGB[0] / 255, nightRGB[1] / 255, nightRGB[2] / 255, THREE.SRGBColorSpace);
   hemi.color.copy(DAY_SKY).lerp(C2, night); hemi.groundColor.set('#4a4232').lerp(C3.set('#151325'), night);
   hemi.intensity = (1.75 - night * .75) * bright; sun.intensity = (2.3 - night * 1.45) * bright; sun.color.set('#ffe6c0').lerp(C3.set('#7a8ad0'), night);
   const fc = fog ? new THREE.Color(fog).lerp(C3.set('#0a0814'), .3 + night * .3) : new THREE.Color('#0a0814');
   if (!S.fog) S.fog = new THREE.Fog(fc, 30, 90); (S.fog as THREE.Fog).color.copy(fc); S.background = fc.clone().multiplyScalar(.5);
-  (S.fog as THREE.Fog).near = 30 * zoom; (S.fog as THREE.Fog).far = (fog ? 62 : 90) * zoom;
+  (S.fog as THREE.Fog).near = lastD * (fogK < 1 ? .55 : 1.15) ; (S.fog as THREE.Fog).far = lastD * (fog ? 2.4 : 3.2) * fogK;
   for (const g of glowSprites) (g.s.material as THREE.SpriteMaterial).opacity = g.night ? g.base * Math.min(1, .15 + night * 1.2) : g.base * (.8 + night * .4);
   curNight = night;
 }
@@ -604,13 +646,18 @@ export function render(ts: number, youPos: { x: number; y: number } | null) {
   if (trapSpikes) { const up = trapUp(Date.now()); if (up !== trapUpNow) { trapUpNow = up; trapSpikes.position.y = up ? .2 : -.24; } }
   for (const { m, n } of npcM) { m.body.position.y = Math.sin(ts / 420 + n.x) * .012; if (m.wings.length) m.wings.forEach((w, i) => { w.rotation.y = (i ? 1 : -1) * (.55 + Math.sin(ts / 160) * .25); }); }
   // luzes de verdade só para as fontes mais próximas da câmera
-  if (ts > lightAt) { lightAt = ts + 400; const cx = cam.position.x, cz = cam.position.z - cam.position.y * COT;
-    const near = lights.filter(l => !l.night || curNight > .15).map(l => ({ l, d: Math.hypot(l.x - cx, l.z - cz) })).filter(q => q.d < 22).sort((a, b) => a.d - b.d).slice(0, pLights.length);
+  if (ts > lightAt) { lightAt = ts + 400; const cx = camT.x, cz = camT.z;
+    const near = lights.filter(l => !l.night || curNight > .15).map(l => ({ l, d: Math.hypot(l.x - cx, l.z - cz) })).filter(q => q.d < 22).sort((a, b) => a.d - b.d).slice(0, [0, 2, 4, 4][qual]);
     pLights.forEach((pl, i) => { const q = near[i]; if (q) { pl.position.set(q.l.x, q.l.y + .3, q.l.z); pl.color.set(q.l.c); pl.intensity = (q.l.night ? 6 : 5) * (.5 + curNight * .8); pl.distance = q.l.r * 2.4; } else pl.intensity = 0; }); }
   if (youPos && curNight > .05) { youLight.position.set(youPos.x, 1.6, youPos.y); youLight.intensity = curNight * 9; } else youLight.intensity = 0;
-  // 1) mundo  2) sua silhueta onde algo te cobre  3) você  4) efeitos por cima
   R.shadowMap.autoUpdate = false; R.shadowMap.needsUpdate = true;
-  cam.layers.set(0); R.render(S, cam); R.autoClear = false; const bg = S.background; S.background = null;
-  cam.layers.set(2); R.render(S, cam); cam.layers.set(1); R.render(S, cam); cam.layers.set(3); R.render(S, cam);
-  R.autoClear = true; S.background = bg; cam.layers.set(0);
+  R.info.autoReset = false; R.info.reset();
+  if (composer) composer.render(); else drawLayers();
+}
+/** 1) mundo  2) sua silhueta onde algo te cobre  3) você  4) efeitos por cima */
+function drawLayers() {
+  const r = R!; r.autoClear = true; cam.layers.set(0); r.render(S, cam); r.autoClear = false; const bg = S.background; S.background = null;
+  r.shadowMap.needsUpdate = false;
+  cam.layers.set(2); r.render(S, cam); cam.layers.set(1); r.render(S, cam); cam.layers.set(3); r.render(S, cam);
+  r.autoClear = true; S.background = bg; cam.layers.set(0);
 }

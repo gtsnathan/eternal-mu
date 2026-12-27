@@ -15,7 +15,7 @@ interface Player extends Pt {
   nextMove?: number; budget: number; lastChat: number; nextTrap: number; nextRegen: number; gone: boolean; lastInvFull: number;
 }
 interface Trade { peer: Player; ids: Set<string>; gold: number; st: number }
-interface Mob extends Pt { eid: number; def: MobDef; hx: number; hy: number; hp: number; state: 'idle' | 'chase' | 'back'; target: number; path: Pt[] | null; nextAtk: number; nextThink: number; respawnAt: number; nextNova: number; phase: number; curseUntil: number; slowUntil: number; hitBy: Map<number, number>; golden?: number; wb?: number; arena?: number }
+interface Mob extends Pt { eid: number; def: MobDef; hx: number; hy: number; hp: number; state: 'idle' | 'chase' | 'back'; target: number; path: Pt[] | null; nextAtk: number; nextThink: number; respawnAt: number; nextNova: number; phase: number; curseUntil: number; slowUntil: number; hitBy: Map<number, number>; golden?: number; wb?: number; arena?: number; horde?: number }
 interface Summon extends Pt { eid: number; owner: Player; pet: string; atk: number; expires: number; nextAtk: number }
 interface Drop extends Pt { eid: number; key: string | null; gold: number; rarity: number; opts: string[]; plus?: number; owner: number; party: number; ownUntil: number; expires: number }
 
@@ -52,6 +52,10 @@ export class MapRoom {
   private timed: { at: number; run: () => void }[] = []; private saveWarnAt = 0;
   /** Invasão Dourada: a cada 30 min (a primeira entre 5 e 15 min depois que alguém entra no mapa), 8 monstros dourados por 10 min. */
   private nextInvasion = 0; private invasionEnd = 0;
+  /** Ameaça do mundo (dificuldade progressiva): sobe com as mortes de monstros e cai sozinha com o tempo. Nível 0..5. */
+  private threatPts = 0; private threat = 0;
+  /** Evento aleatório do mundo em andamento (Fúria Sombria, Chuva de Bênçãos, Horda, Névoa Maldita). */
+  private ev: { k: string; end: number } | null = null; private nextEv = 0;
   /** Arena dos Demônios (só nas salas arena1..3). */
   private get isArena() { return this.mapId.startsWith('arena'); }
   private arSlot = -1; private arScore = new Map<number, { name: string; pts: number; kills: number }>(); private arDone = -1; private arBoss = -1; private arNext = 0; private arStatus = 0; private arAnn = -1; private nextAchAll = 0;
@@ -172,7 +176,7 @@ export class MapRoom {
     if (pm && !p.gone) { p.partyId = pm.party_id; await this.reloadParty(pm.party_id); }
     const gm = await db.prepare('SELECT guild_id FROM guild_members WHERE char_id=?').bind(charId).first<{ guild_id: number }>().catch(() => null);
     if (gm && !p.gone) { p.guildId = gm.guild_id; await this.reloadGuild(gm.guild_id); }
-    this.send(p, { t: 'achn', n: p.ach.u.length });
+    this.send(p, { t: 'achn', n: p.ach.u.length }); if (this.scaled) this.send(p, this.evMsg());
     for (const m of early) this.onMessage(p, m);
     if (!this.timer) { this.last = Date.now(); this.lastSave = this.last; this.timer = setInterval(() => this.safeTick(), CONFIG.tickMs); }
   }
@@ -333,6 +337,7 @@ export class MapRoom {
     if (typeof m.m !== 'string' || now - p.lastChat < 700) return;
     const txt = m.m.trim().slice(0, 160); if (!txt) return; p.lastChat = now;
     if (this.cfg.test && /^\/teste(\s|$)/i.test(txt)) return this.testKit(p, txt, now);
+    if (this.cfg.test && /^\/evento(\s|$)/i.test(txt)) { const k = txt.split(/\s+/)[1]; if (k === 'ameaca') { this.threatPts = Math.min(270, this.threatPts + 45); return; } if (['furia', 'bencao', 'horda', 'nevoa'].includes(k)) { if (this.ev) this.ev.end = 0; this.tickEvents(now); this.nextEv = 1; this.ev = null; this.invasionEnd = 0; const ks = Math.random; Math.random = () => ['furia', 'bencao', 'horda', 'nevoa'].indexOf(k) / 4 + .01; try { this.tickEvents(now); } finally { Math.random = ks; } return; } return this.sys(p, 'Use /evento furia | bencao | horda | nevoa | ameaca'); }
     if (m.ch === 'u') {
       if (!p.guildId) return this.sys(p, 'Você não está em uma guilda.');
       const msg = JSON.stringify({ t: 'c', ch: 'u', from: p.name, m: txt });
@@ -440,6 +445,54 @@ export class MapRoom {
     for (const x of prizes) if (this.give(p, x.key, x.qty, x.rarity, 'box', x.opts, x.plus ?? 0)) got.push(`${x.qty > 1 ? x.qty + 'x ' : ''}${ITEMS[x.key].name}${x.plus ? ` +${x.plus}` : ''}${x.rarity ? ` (${RARITY[x.rarity].name})` : ''}`);
     p.dirty = true; p.meDirty = true; this.sendInv(p); this.fx.push({ k: 'up', x: p.x, y: p.y, id: p.eid, ok: 1, v: 0 });
     this.sys(p, `${ITEMS[it.key].name} aberto: ${got.join(', ')}.`);
+  }
+  private get scaled() { return !this.isArena && !this.map.safe; }
+  /** Dano dos monstros: +10% por nível de ameaça; Fúria Sombria +30%. */
+  private mobDmgMul() { return this.scaled ? (1 + this.threat * .1) * (this.ev?.k === 'furia' ? 1.3 : 1) : 1; }
+  /** Vida dos monstros (aplicada como redução do dano que recebem): +12% por nível; Fúria +30%. */
+  private mobHpMul() { return this.scaled ? (1 + this.threat * .12) * (this.ev?.k === 'furia' ? 1.3 : 1) : 1; }
+  private xpMul(m: Mob) { return this.scaled ? (1 + this.threat * .15) * (this.ev?.k === 'furia' ? 2 : this.ev?.k === 'nevoa' ? 1.5 : 1) * (m.horde ? 1.5 : 1) : 1; }
+  private goldMul() { return this.scaled ? (1 + this.threat * .12) * (this.ev?.k === 'bencao' ? 2 : 1) : 1; }
+  private dropMul() { return this.scaled && this.ev?.k === 'bencao' ? 1.6 : 1; }
+  private evMsg() { return { t: 'ev', k: this.ev?.k ?? null, left: this.ev ? Math.max(0, this.ev.end - Date.now()) : 0, thr: this.threat }; }
+  private tickThreat(dt: number) {
+    if (!this.scaled) return;
+    this.threatPts = Math.max(0, this.threatPts - dt * (this.players.size ? .04 : .5));
+    const t = Math.min(5, Math.floor(this.threatPts / 45));
+    if (t !== this.threat) {
+      const up = t > this.threat; this.threat = t;
+      for (const p of this.players.values()) { this.send(p, this.evMsg()); if (up) this.sys(p, `⚔ A Ameaça em ${this.map.name} subiu para o nível ${t}: monstros ${10 * t}% mais fortes, ${15 * t}% mais XP e ${12 * t}% mais moedas.`); else if (!t) this.sys(p, `A Ameaça em ${this.map.name} voltou ao normal.`); }
+    }
+  }
+  private tickEvents(now: number) {
+    if (!this.scaled || !this.map.zones.length) return;
+    if (this.ev && now > this.ev.end) {
+      const k = this.ev.k; this.ev = null; let left = 0;
+      if (k === 'horda') for (const m of this.mobs.values()) if (m.horde) { this.mobs.delete(m.eid); left++; }
+      for (const p of this.players.values()) { this.send(p, this.evMsg()); this.sys(p, k === 'horda' && left ? `A Horda recuou: ${left} monstros fugiram.` : 'O evento do mundo terminou.'); }
+    }
+    if (!this.players.size) return;
+    if (!this.nextEv) { this.nextEv = now + 240000 + Math.random() * 360000; return; }
+    if (now < this.nextEv || this.ev || this.invasionEnd) return;
+    this.nextEv = now + 600000 + Math.random() * 600000;
+    const ks = ['furia', 'bencao', 'horda', 'nevoa'], k = ks[Math.floor(Math.random() * ks.length)];
+    this.ev = { k, end: now + (k === 'horda' ? 300000 : 240000) };
+    if (k === 'horda') {
+      const zones = this.map.zones.filter(z => !this.defs[z.mob].boss), ps = [...this.players.values()]; if (!zones.length) { this.ev = null; return; }
+      for (let i = 0; i < Math.min(16, 6 + ps.length * 2); i++) {
+        const near = ps[i % ps.length], z = zones.reduce((a, b) => Math.hypot(b.cx - near.x, b.cy - near.y) < Math.hypot(a.cx - near.x, a.cy - near.y) ? b : a), b = this.defs[z.mob];
+        const at = this.randomFree(near.x, near.y, 7), def = { ...b, name: `${b.name} da Horda`, respawnMs: 1e12, detect: b.detect + 6, leash: b.leash + 20 };
+        const m: Mob = { eid: this.nextId++, def, x: at.x, y: at.y, hx: at.x, hy: at.y, hp: def.hp, state: 'chase', target: near.eid, path: null, nextAtk: 0, nextThink: 0, respawnAt: 0, nextNova: 0, phase: 1, curseUntil: 0, slowUntil: 0, hitBy: new Map(), horde: 1 };
+        this.mobs.set(m.eid, m);
+      }
+    }
+    const txt: Record<string, string> = {
+      furia: '🌩 FÚRIA SOMBRIA: os monstros ficaram 30% mais fortes por 4 minutos, mas dão o DOBRO de XP!',
+      bencao: '✨ CHUVA DE BÊNÇÃOS: o dobro de moedas e mais itens caindo por 4 minutos!',
+      horda: '⚔ A HORDA CHEGOU: monstros cercam os aventureiros! Derrote-os em 5 minutos (+50% de XP cada).',
+      nevoa: '🌫 NÉVOA MALDITA: a visão diminui e cada monstro dá +50% de XP por 4 minutos.',
+    };
+    for (const p of this.players.values()) { this.send(p, this.evMsg()); this.sys(p, txt[k]); }
   }
   private tickInvasion(now: number) {
     if (this.map.safe || !this.map.zones.length) return;
@@ -1153,13 +1206,14 @@ export class MapRoom {
   private hit(p: Player, m: Mob, atk: number, crit: number) {
     if (m.hp <= 0) return; // monstro voltando para casa também leva dano (antes ficava imune e os poderes "não pegavam")
     const isCrit = Math.random() < crit; const def = m.def.def * (classOf(p.cls).magic ? .5 : 1) * (Date.now() < m.curseUntil ? .6 : 1); let dmg = rollDamage(atk, def, Math.random()); if (isCrit) dmg = Math.round(dmg * 1.6);
+    { const hm = this.mobHpMul(); if (hm !== 1) dmg = Math.max(1, Math.round(dmg / hm)); }
     m.hp -= dmg; m.hitBy.set(p.charId, (m.hitBy.get(p.charId) ?? 0) + dmg);
     this.fx.push({ k: 'hit', x: m.x, y: m.y, id: m.eid, v: dmg, c: isCrit ? 1 : 0 });
     if (m.state === 'idle') { m.state = 'chase'; m.target = p.eid; }
     if (m.hp <= 0) this.killMob(m, p);
   }
   private killMob(m: Mob, killer: Player) {
-    m.hp = 0; m.respawnAt = Date.now() + m.def.respawnMs; m.path = null; m.state = 'idle'; m.target = 0; if (m.golden || m.wb || m.arena) this.mobs.delete(m.eid); // dourado e chefe mundial não voltam
+    m.hp = 0; m.respawnAt = Date.now() + m.def.respawnMs; m.path = null; m.state = 'idle'; m.target = 0; if (m.golden || m.wb || m.arena || m.horde) this.mobs.delete(m.eid); if (this.scaled) this.threatPts += m.def.boss ? 8 : m.golden || m.horde ? 2 : 1; // dourado e chefe mundial não voltam
     this.fx.push({ k: 'die', x: m.x, y: m.y, id: m.eid });
     { const ks = this.stats(killer); if (ks.lifeK || ks.manaK) { killer.hp = Math.min(ks.maxHp, killer.hp + ks.maxHp * ks.lifeK); killer.mp = Math.min(ks.maxMp, killer.mp + ks.maxMp * ks.manaK); killer.meDirty = true; killer.dirty = true; } }
     if (m.wb) this.worldBossRewards(m);
@@ -1167,13 +1221,13 @@ export class MapRoom {
       if (m.arena) { const sc = this.arScore.get(own.charId) ?? { name: own.name, pts: 0, kills: 0 }; sc.pts += m.def.boss ? 60 : 1 + Math.floor(m.def.level / 25); sc.kills++; this.arScore.set(own.charId, sc); } }
     let topChar = killer.charId, top = 0; for (const [c, d] of m.hitBy) if (d > top) { top = d; topChar = c; }
     const owner = this.byChar.get(topChar) ?? killer; m.hitBy.clear();
-    this.shareXp(owner, m.def.xp, m); this.questKill(m, owner);
+    this.shareXp(owner, Math.round(m.def.xp * this.xpMul(m)), m); this.questKill(m, owner);
     const [lo, hi] = m.def.gold, now = Date.now();
     const src = m.def.boss || m.wb ? 'boss' as const : 'mob' as const, drop = (key: string | null, gold: number, rarity: number, opts: string[] = []) => { const plus = key && canPlus(key) ? rollPlus(src) : 0; const a = Math.random() * 6.283, d = Math.random() * 1.2; let x = m.x + Math.cos(a) * d, y = m.y + Math.sin(a) * d; if (isSolid(this.map, x, y)) { x = m.x; y = m.y; } const eid = this.nextId++; this.drops.set(eid, { eid, x: round(x), y: round(y), key, gold, rarity, opts, plus, owner: owner.charId, party: owner.partyId, ownUntil: now + CONFIG.dropOwnMs, expires: now + CONFIG.dropLifeMs }); };
-    drop(null, lo + Math.floor(Math.random() * (hi - lo + 1)), 0);
+    drop(null, Math.round((lo + Math.floor(Math.random() * (hi - lo + 1))) * this.goldMul()), 0);
     if (!this.isArena && m.def.level >= 15 && Math.random() < (m.def.boss ? .35 : .0025) * (this.cfg.drop || 1)) drop('arena_ticket', 0, 0); // Convite da Arena
     const common = !m.def.boss && !m.wb && m.def.respawnMs < 1e12; let got = 0; // monstros comuns: menos itens e no máximo 1 por morte
-    for (const [key, ch] of common ? [...m.def.drops].sort(() => Math.random() - .5) : m.def.drops) if (!(common && got >= CONFIG.mobMaxItems) && Math.random() < (common ? ch * (key.startsWith('jewel_') ? CONFIG.mobJewelCut : CONFIG.mobDropCut) : ch)) { got++; const k = ITEMS[key].kind, gear = SLOTS.includes(k as Slot), lm = (1 + Math.max(0, m.def.level - 100) / 100) * (m.def.boss ? 2 : 1), il = ITEMS[key].lvl, anc = gear && k !== 'wings' && k !== 'pet' && Math.random() < ancChance(il, lm, this.cfg.exc), exc = gear && k !== 'wings' && k !== 'pet' && Math.random() < excChance(il, lm, this.cfg.exc); if (anc || exc) { const pool = [...(k === 'weapon' || k === 'ring' ? EXC_WEAPON : EXC_ARMOR)].sort(() => Math.random() - .5); drop(key, 0, anc ? 4 : 3, pool.slice(0, anc ? (Math.random() < .3 ? 3 : 2) : Math.random() < .25 ? 2 : 1)); continue; } const r = !gear ? 0 : Math.random() < .05 * lm / (1 + il / 200) ? 2 : Math.random() < Math.min(.5, .22 * lm) ? 1 : 0; drop(key, 0, r); }
+    for (const [key, ch] of common ? [...m.def.drops].sort(() => Math.random() - .5) : m.def.drops) if (!(common && got >= CONFIG.mobMaxItems) && Math.random() / this.dropMul() < (common ? ch * (key.startsWith('jewel_') ? CONFIG.mobJewelCut : CONFIG.mobDropCut) : ch)) { got++; const k = ITEMS[key].kind, gear = SLOTS.includes(k as Slot), lm = (1 + Math.max(0, m.def.level - 100) / 100) * (m.def.boss ? 2 : 1), il = ITEMS[key].lvl, anc = gear && k !== 'wings' && k !== 'pet' && Math.random() < ancChance(il, lm, this.cfg.exc), exc = gear && k !== 'wings' && k !== 'pet' && Math.random() < excChance(il, lm, this.cfg.exc); if (anc || exc) { const pool = [...(k === 'weapon' || k === 'ring' ? EXC_WEAPON : EXC_ARMOR)].sort(() => Math.random() - .5); drop(key, 0, anc ? 4 : 3, pool.slice(0, anc ? (Math.random() < .3 ? 3 : 2) : Math.random() < .25 ? 2 : 1)); continue; } const r = !gear ? 0 : Math.random() < .05 * lm / (1 + il / 200) ? 2 : Math.random() < Math.min(.5, .22 * lm) ? 1 : 0; drop(key, 0, r); }
     if (m.def.boss && !m.wb) for (const o of this.players.values()) this.sys(o, `${m.def.name} foi derrotada por ${owner.name}!`);
   }
   private addXp(p: Player, xp: number) {
@@ -1217,7 +1271,7 @@ export class MapRoom {
     for (const m of this.mobs.values()) this.tickMob(m, dt, now);
     this.tickArena(now);
     if (now >= this.nextAchAll) { this.nextAchAll = now + 3000; for (const p of this.players.values()) this.achCheck(p); }
-    this.tickInvasion(now); this.tickWorldBoss(now); this.tickDuels(now);
+    this.tickInvasion(now); this.tickWorldBoss(now); this.tickDuels(now); this.tickThreat(dt); this.tickEvents(now);
     if (this.timed.length) { const due = this.timed.filter(t => t.at <= now); if (due.length) { this.timed = this.timed.filter(t => t.at > now); for (const t of due) t.run(); } }
     this.separateMobs();
     this.tickSummons(now, dt);
@@ -1314,7 +1368,7 @@ export class MapRoom {
       this.follow(m, def.speed * dt * (now < m.slowUntil ? .5 : 1));
     } else if (now >= m.nextAtk) {
       m.nextAtk = now + def.attackMs; this.fx.push(def.bolt ? { k: 'bolt', x: m.x, y: m.y, id: m.eid, tx: t.x, ty: t.y, b: def.bolt } : { k: 'bite', x: m.x, y: m.y, id: m.eid, tx: t.x, ty: t.y });
-      this.hurt(t, def.dmg * (m.phase === 2 ? 1.35 : 1) * (now < m.curseUntil ? .7 : 1), now, m, m.phase === 2 ? 1.35 : 1);
+      this.hurt(t, def.dmg * this.mobDmgMul() * (m.phase === 2 ? 1.35 : 1) * (now < m.curseUntil ? .7 : 1), now, m, m.phase === 2 ? 1.35 : 1);
     }
   }
   private bossLogic(m: Mob, now: number) {
@@ -1324,7 +1378,7 @@ export class MapRoom {
     m.nextNova = now + (m.phase === 2 ? 5000 : 8000);
     const at = { x: m.x, y: m.y }, r = 5, delay = 1300;
     this.fx.push({ k: 'nova', x: at.x, y: at.y, r, d: delay, b: m.def.nova });
-    setTimeout(() => { const n = Date.now(); for (const p of this.players.values()) if (dist(p, at) <= r) this.hurt(p, m.def.dmg * 1.5, n, m, 1.5); }, delay);
+    setTimeout(() => { const n = Date.now(); for (const p of this.players.values()) if (dist(p, at) <= r) this.hurt(p, m.def.dmg * 1.5 * this.mobDmgMul(), n, m, 1.5); }, delay);
   }
   private snapshot(p: Player) {
     const R = CONFIG.aoiRadius, seen = new Set<number>(), news: unknown[] = [], e: unknown[] = [];
@@ -1334,7 +1388,7 @@ export class MapRoom {
       note(o.eid, () => { const by = (s: string) => o.items.find(i => i.equip === s)?.key ?? null; const gg = o.guildId ? this.guilds.get(o.guildId) : undefined, ti = o.ach.t ? ACH[o.ach.t]?.title : undefined; return { id: o.eid, k: 'p', ...(gg ? { gt: gg.tag, gc: gg.color } : {}), ...(ti ? { ti } : {}), name: o.name, cls: o.cls, lv: o.level, hc: o.hairColor, hs: o.hairStyle, res: o.resets, mr: o.mr, wings: by('wings'), plus: Math.floor(o.items.filter(i => i.equip && i.equip !== 'wings').reduce((a, i) => a + (i.plus ?? 0), 0) / 5), weapon: by('weapon'), pet: by('pet'), helm: by('helm'), armor: by('armor'), pants: by('pants'), boots: by('boots') }; });
       e.push([o.eid, round(o.x), round(o.y), Math.ceil(o.hp / o.maxHpC * 100)]);
     }
-    for (const m of this.mobs.values()) if (m.hp > 0 && near(m)) { note(m.eid, () => (m.wb ? { id: m.eid, k: 'm', mob: m.def.key, wb: 1 } : m.golden ? { id: m.eid, k: 'm', mob: m.def.key, g: 1 } : { id: m.eid, k: 'm', mob: m.def.key })); e.push([m.eid, round(m.x), round(m.y), Math.ceil(m.hp / m.def.hp * 100)]); }
+    for (const m of this.mobs.values()) if (m.hp > 0 && near(m)) { note(m.eid, () => (m.wb ? { id: m.eid, k: 'm', mob: m.def.key, wb: 1 } : m.golden ? { id: m.eid, k: 'm', mob: m.def.key, g: 1 } : m.horde ? { id: m.eid, k: 'm', mob: m.def.key, h: 1 } : { id: m.eid, k: 'm', mob: m.def.key })); e.push([m.eid, round(m.x), round(m.y), Math.ceil(m.hp / m.def.hp * 100)]); }
     for (const s of this.summons.values()) if (near(s)) { note(s.eid, () => ({ id: s.eid, k: 's', mob: s.pet })); e.push([s.eid, round(s.x), round(s.y), 100]); }
     for (const d of this.drops.values()) if (near(d)) { note(d.eid, () => ({ id: d.eid, k: 'd', key: d.key, rarity: d.rarity, gold: d.gold, ...(d.plus ? { pl: d.plus } : {}) })); e.push([d.eid, d.x, d.y, 0]); }
     const gone: number[] = []; for (const id of p.known) if (!seen.has(id)) { p.known.delete(id); gone.push(id); }

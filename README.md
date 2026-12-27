@@ -1,4 +1,4 @@
-# Eternal MU · versão 0.49
+# Eternal MU · versão 0.50
 
 MMORPG em 3D (Three.js) com servidor autoritativo em Cloudflare Workers, Durable Objects (um por mapa) e D1.
 
@@ -66,6 +66,10 @@ O painel edita taxas de XP, moedas, drops e joias, cada monstro, as chances das 
 - `migrations/`: esquema do banco
 
 Depois de alterar `client/` ou `shared/`, rode `npm run build`.
+
+## Novidades da 0.50
+
+Câmera isométrica, gráficos em 4 níveis (Baixa, Média, Alta e Ultra com bloom), eventos aleatórios por mundo (Fúria Sombria, Chuva de Bênçãos, A Horda, Névoa Maldita), Ameaça progressiva (monstros mais fortes conforme morrem, com mais XP e moedas), chuva e tempestade, interface com molduras douradas e pinça para zoom no celular. Com `testCommands` ligado, `/evento furia|bencao|horda|nevoa|ameaca` força um evento para testar. No console do navegador, `EMU3D()` mostra chamadas de desenho e triângulos.
 
 ## Novidades da 0.49
 

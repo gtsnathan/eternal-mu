@@ -324,6 +324,48 @@ body.boss #tframe{display:none!important}
 @media (orientation:landscape) and (max-height:500px){.touch #chattabs button{min-height:20px;padding:1px 6px;font-size:10px}}
 .cell.msel{outline:2px dashed #7ad0ff;outline-offset:1px;box-shadow:0 0 10px #7ad0ff99}
 </style>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&display=swap" rel="stylesheet">
+
+<style id="theme-aaa">
+/* ===== acabamento de jogo comercial (0.50) ===== */
+:root{--gold1:#fff0c2;--gold2:#e7c06a;--gold3:#9a6c26;--gold4:#4a2f10;--glass:linear-gradient(180deg,rgba(38,30,56,.93),rgba(14,10,24,.95))}
+.screen{background:linear-gradient(90deg,rgba(8,6,16,.92) 0%,rgba(8,6,16,.55) 42%,rgba(8,6,16,.15) 100%),url(/img/keyart.jpg) center/cover no-repeat,radial-gradient(circle at 50% 18%,#3a2c63,#120f1f 65%)}
+h1,.win h3,.nm,#tfn,#bossbar b,.char b,.menu button,#evbar b,.ghead b{font-family:Cinzel,Georgia,serif}
+h1{font-weight:900}
+.card{position:relative}
+.card,.win,.frame,.mini,#party,#invite,#tframe,#pmenu{background:var(--glass)!important;border:2px solid var(--gold3)!important;box-shadow:0 0 0 1px #07050c,inset 0 0 0 1px rgba(255,226,150,.16),inset 0 1px 0 rgba(255,240,200,.22),0 10px 28px rgba(0,0,0,.6)!important}
+.card::before,.win::before,.frame::before,.mini::before{content:"";position:absolute;inset:-6px;pointer-events:none;background:
+ radial-gradient(circle at 0 0,var(--gold2) 0 3px,transparent 4px) top left/14px 14px no-repeat,
+ radial-gradient(circle at 100% 0,var(--gold2) 0 3px,transparent 4px) top right/14px 14px no-repeat,
+ radial-gradient(circle at 0 100%,var(--gold2) 0 3px,transparent 4px) bottom left/14px 14px no-repeat,
+ radial-gradient(circle at 100% 100%,var(--gold2) 0 3px,transparent 4px) bottom right/14px 14px no-repeat}
+.win h3{background:linear-gradient(180deg,rgba(255,220,140,.12),transparent);margin:-6px -6px 10px;padding:8px 10px 9px!important;letter-spacing:1px;text-shadow:0 1px 0 #000,0 0 10px rgba(233,196,106,.35)}
+button{transition:filter .12s,transform .08s,box-shadow .12s}
+button:active:not(:disabled){transform:translateY(1px)}
+button.main,.go,.char .open{background:linear-gradient(180deg,#f3d27e,#c08a2e 55%,#7c5216)!important;color:#2a1606!important;border:1px solid #3a2208!important;font-weight:800;text-shadow:0 1px 0 rgba(255,240,200,.6);box-shadow:inset 0 1px 0 rgba(255,250,220,.7),0 3px 0 #2a1606,0 6px 14px rgba(0,0,0,.5)!important}
+button.main:hover,.char .open:hover{filter:brightness(1.12)}
+.menu button{background:linear-gradient(180deg,#3d3160,#1b1530)!important;border:1px solid var(--gold3)!important;color:#f1e6c8;letter-spacing:.5px;text-transform:uppercase;font-size:11px!important;font-weight:700;box-shadow:inset 0 1px 0 rgba(255,235,180,.22),0 2px 6px rgba(0,0,0,.5)!important}
+.menu button:hover{filter:brightness(1.25);box-shadow:inset 0 1px 0 rgba(255,235,180,.3),0 0 10px rgba(233,196,106,.35)!important}
+.menu button.on{background:linear-gradient(180deg,#7a5a20,#3a2a10)!important;color:#fff3c8}
+.slot{border:2px solid var(--gold3)!important;background:radial-gradient(circle at 50% 30%,#3b2f5a,#100c1c 75%)!important;box-shadow:0 0 0 1px #07050c,inset 0 0 0 1px rgba(255,226,150,.18),inset 0 -6px 10px rgba(0,0,0,.45),0 4px 10px rgba(0,0,0,.55)!important}
+.slot.sel{border-color:var(--gold1)!important;box-shadow:0 0 0 1px #07050c,0 0 14px rgba(255,214,120,.65),inset 0 0 10px rgba(255,214,120,.3)!important}
+.orb{border-color:var(--gold2)!important;box-shadow:0 0 0 2px #07050c,0 0 0 5px var(--gold3),0 0 18px rgba(0,0,0,.7),inset 0 0 14px #000!important}
+#toast{font-family:Cinzel,Georgia,serif;background:linear-gradient(90deg,transparent,rgba(20,12,30,.92) 18%,rgba(20,12,30,.92) 82%,transparent)!important;border:0!important;border-top:1px solid var(--gold3)!important;border-bottom:1px solid var(--gold3)!important;border-radius:0!important;padding:8px 46px!important;letter-spacing:.5px;text-shadow:0 0 12px rgba(255,200,90,.5),0 1px 0 #000}
+#evbar{position:absolute;left:50%;top:calc(10px + env(safe-area-inset-top));transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 16px 6px 10px;z-index:4;pointer-events:none;
+ background:linear-gradient(180deg,rgba(60,22,40,.94),rgba(20,8,18,.95));border:2px solid var(--gold3);box-shadow:0 0 0 1px #07050c,inset 0 1px 0 rgba(255,220,160,.25),0 8px 22px rgba(0,0,0,.6);clip-path:polygon(14px 0,calc(100% - 14px) 0,100% 50%,calc(100% - 14px) 100%,14px 100%,0 50%)}
+#evbar .ei{font-size:24px;filter:drop-shadow(0 0 8px rgba(255,210,120,.7))}
+#evbar .et{display:flex;flex-direction:column;line-height:1.1}
+#evbar b{color:var(--gold1);font-size:14px;letter-spacing:1px;text-shadow:0 0 10px rgba(255,190,80,.6)}
+#evbar small{color:#e9d9ff;font-size:11px}
+#evbar .ec{font:800 18px/1 ui-monospace,Consolas,monospace;color:#fff;padding-left:8px;border-left:1px solid rgba(233,196,106,.4)}
+#evbar .th{font:700 11px Cinzel,Georgia,serif;color:#ff9a7a;letter-spacing:1px;padding:3px 8px;border:1px solid rgba(255,120,90,.5);background:rgba(80,10,10,.5)}
+#evbar.ev-bencao{background:linear-gradient(180deg,rgba(70,52,12,.95),rgba(26,18,6,.95))}
+#evbar.ev-nevoa{background:linear-gradient(180deg,rgba(40,44,62,.95),rgba(14,16,26,.95))}
+#evbar.ev-horda{background:linear-gradient(180deg,rgba(66,16,16,.95),rgba(24,6,8,.95))}
+body.boss #evbar{top:calc(52px + env(safe-area-inset-top))}
+.touch #evbar{top:calc(52px + env(safe-area-inset-top));transform:translateX(-50%) scale(.86)}
+@media (orientation:landscape) and (max-height:500px){.touch #evbar{top:calc(4px + env(safe-area-inset-top));transform:translateX(-50%) scale(.78)}}
+</style>
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -360,6 +402,7 @@ body.boss #tframe{display:none!important}
   <div id="lootc" class="p"></div>
   <div id="qtrack"></div>
   <div id="bossbar"><b></b><div><i></i></div></div>
+  <div id="evbar" style="display:none"></div>
   <div id="wbrank"></div>
   <div id="arenabar"></div>
   <div class="win p" id="w-trade"><h3>Troca com <span id="tname"></span></h3>
