@@ -69,7 +69,7 @@ export const getZoom = () => zoom;
 export function placeCam(cx: number, cz: number, sx = 0, sy = 0): [number, number] {
   const vf = cam.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * cam.aspect);
   const D = Math.max(10.5 / Math.tan(hf / 2), 6.4 * Math.sin(PITCH) / Math.tan(vf / 2)) * zoom;
-  if (curMap) { const m = 5; cx = Math.max(m, Math.min(curMap.w - m, cx)); cz = Math.max(m, Math.min(curMap.h - m, cz)); }
+  if (curMap) { const m = Math.max(0, Math.min(5, 6.4 * zoom - 2.4)); cx = Math.max(m, Math.min(curMap.w - m, cx)); cz = Math.max(m, Math.min(curMap.h - m, cz)); } // 0.59: com zoom perto, a borda do mapa não empurra mais o personagem para fora da tela
   const ox = Math.sin(YAW) * Math.cos(PITCH) * D, oz = Math.cos(YAW) * Math.cos(PITCH) * D;
   cam.position.set(cx + ox + sx, D * Math.sin(PITCH) + sy, cz + oz - sx); cam.lookAt(cx + sx * 0.5, 0, cz - sx * .5);
   sun.position.set(cx - 22, 36, cz - 6); sun.target.position.set(cx, 0, cz);
@@ -874,7 +874,25 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       if (a === 'angel') { const geo = new THREE.ShapeGeometry(wingShape(false)); md.geos.push(geo); const wm = new THREE.MeshLambertMaterial({ color: c3, side: THREE.DoubleSide, flatShading: true, emissive: new THREE.Color(c3), emissiveIntensity: .25 }); (wm as any).userData.glow = 1; md.mats.push(wm);
         const root = new THREE.Group(); root.position.set(0, .8, -.12); b.add(root); for (const s of [-1, 1]) { const p = new THREE.Group(); root.add(p); if (roundOn) { smoothWing(md, p, s, .5, false, c3, wm, 1); mergeWing(md, p, c3, c3, 1); } else { const w = new THREE.Mesh(geo, wm); w.scale.set(s * .5, .5, .5); p.add(w); } md.wings.push(p); } md.float = true; md.hover = .12; }
       break; }
-    case 'beast': case 'griffin': if (roundOn) { // lobo de verdade (0.57): corpo comprido e esguio, peito fundo, pernas longas, focinho comprido, orelhas pontudas, cauda peluda
+    case 'griffin': if (roundOn) { // grifo de verdade (0.59): frente de águia (cabeça branca, bico curvo dourado, peito de penas, patas de ave com garras) e traseira de leão (corpo, patas com almofadas e cauda com tufo), asas grandes de águia
+      md.quad = true; const W = shiny(md, '#f2ede2'), W2 = shiny(md, '#d8cfbc'), GD = shiny(md, '#e6b23a', .1), TN = shiny(md, shade(c1 === '#ffffff' ? '#c08a4a' : '#c08a4a', key === 'ogriffin' ? -10 : 0)), TN2 = shiny(md, '#9a6a34'), CL = shiny(md, '#1a1410'), BR = shiny(md, '#6a4524');
+      mesh(md, RSPH, TN, b, 0, .62, -.2, .19, .2, .3); mesh(md, RSPH, TN2, b, 0, .55, -.2, .15, .14, .26);
+      mesh(md, RSPH, W, b, 0, .7, .14, .22, .25, .27); for (let r = 0; r < 3; r++) for (let i = 0; i < 5; i++) mesh(md, RCONE, r % 2 ? W2 : W, b, (i - 2) * .07, .76 - r * .09, .36 - r * .02, .05, .13, .025, Math.PI - .5, 0, (i - 2) * .12);
+      const nk = new THREE.Group(); nk.position.set(0, .82, .32); b.add(nk); mesh(md, RCYL, W, nk, 0, .08, .03, .11, .26, .12, .5); for (let i = 0; i < 10; i++) { const a2 = i / 10 * Math.PI * 2; mesh(md, RCONE, i % 2 ? W2 : W, nk, Math.sin(a2) * .11, .02, Math.cos(a2) * .1 - .02, .045, .16, .025, -2.4, 0, Math.sin(a2) * .5); }
+      const hd = new THREE.Group(); hd.position.set(0, .22, .08); nk.add(hd); md.head = hd;
+      mesh(md, RSPH, W, hd, 0, .02, 0, .14, .13, .16); for (const sx of [-1, 1]) mesh(md, RSPH0, W2, hd, sx * .07, .09, .07, .06, .025, .07, 0, 0, sx * .35);
+      mesh(md, RCONE, GD, hd, 0, -.01, .2, .06, .16, .05, Math.PI / 2 + .1); mesh(md, RCONE, GD, hd, 0, -.06, .27, .025, .07, .02, Math.PI - .2); mesh(md, RCONE, shiny(md, '#c8902a'), hd, 0, -.06, .16, .04, .1, .03, Math.PI / 2 + .45);
+      mesh(md, RSPH0, CL, hd, 0, .02, .23, .015, .01, .01); cuteEyes(md, hd, .07, .045, .1, .034, '#ffb02a', true, key !== 'pet_griffin');
+      for (let i = 0; i < 5; i++) mesh(md, RCONE, i % 2 ? W2 : W, hd, (i - 2) * .03, .1, -.12, .03, .16, .02, -1.9, 0, (i - 2) * .25);
+      md.legs = [[-.11, .26, 1], [.11, .26, 1], [-.11, -.3, 0], [.11, -.3, 0]].map(([x, z, front]) => { const p = new THREE.Group(); p.position.set(x, .62, z); b.add(p);
+        if (front) { mesh(md, RSPH, W, p, 0, -.08, 0, .085, .16, .085); for (let i = 0; i < 4; i++) mesh(md, RCONE, W2, p, Math.sin(i * 1.6) * .05, -.2, Math.cos(i * 1.6) * .05, .035, .12, .02, Math.PI, 0, Math.sin(i * 1.6) * .3); limb(md, p, [[0, -.18, 0], [0, -.38, .03], [0, -.56, .02]], .042, GD); for (const t of [-.4, 0, .4]) { limb(md, p, [[0, -.56, .02], [Math.sin(t) * .06, -.58, .02 + Math.cos(t) * .07]], .014, GD); mesh(md, RCONE, CL, p, Math.sin(t) * .08, -.6, .02 + Math.cos(t) * .09, .012, .05, .012, Math.PI / 2 + .9); } mesh(md, RCONE, CL, p, 0, -.6, -.06, .012, .05, .012, -Math.PI / 2 - .9); }
+        else { limb(md, p, [[0, 0, 0], [0, -.22, -.08], [0, -.4, .02], [0, -.56, -.02]], .065, TN, TN2); mesh(md, RSPH, TN2, p, 0, -.58, .03, .055, .035, .075); for (const t of [-1, 0, 1]) mesh(md, RSPH0, TN2, p, t * .03, -.58, .09, .018, .015, .02); }
+        return p; });
+      const tail = new THREE.Group(); tail.position.set(0, .66, -.48); b.add(tail); limb(md, tail, [[0, 0, 0], [0, -.12, -.12], [0, -.08, -.3], [0, .06, -.42]], .03, TN); mesh(md, RSPH, BR, tail, 0, .1, -.46, .06, .07, .08); for (let i = 0; i < 5; i++) mesh(md, RCONE, BR, tail, (i - 2) * .02, .14, -.48, .025, .12, .02, -.6, 0, (i - 2) * .3);
+      { const root = new THREE.Group(); root.position.set(0, .86, .08); b.add(root); for (const sx of [-1, 1]) { const p = new THREE.Group(); p.userData.s = sx; p.rotation.z = sx * .5; root.add(p); hawkWing(md, p, sx, .95, c2, '#ffe08a', 0); mergeWing(md, p, '#8a6a40', '#f2ede2', 0); md.wings.push(p); } }
+      md.beastV2 = true; break;
+    } // falls through only when roundOn is false
+    case 'beast': if (roundOn) { // lobo de verdade (0.57): corpo comprido e esguio, peito fundo, pernas longas, focinho comprido, orelhas pontudas, cauda peluda
       md.quad = true; const furry = a === 'beast', frost = /wolf|fenrir/.test(key) && key !== 'nightwolf', fire = /hound|flame|chaos|crimson/.test(key), star = /star|comet/.test(key);
       const dk = frost || star || key === 'pet_unicorn' || key === 'pet_fenrir' ? 0 : fire ? -8 : -22, F1 = shiny(md, shade(c1, dk), emiss ? .2 : 0), F2 = shiny(md, shade(c2, dk)), belly = shiny(md, shade(c1, dk + 18));
       const horse = key === 'pet_unicorn' || a === 'griffin';
