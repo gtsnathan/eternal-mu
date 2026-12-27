@@ -9,6 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { T, trapUp, type GameMap, type Npc } from '../shared/world';
 import { ITEMS, SETS, MOBS, RARITY, glowTier } from '../shared/data';
 import { tile, icon, mobSprites, petSprites, mobSize, glowSprite, type Look, type Cv } from './art';
+import { classArt, mobArt, artVer } from './arts';
 
 /** Inclinação da câmera (rad). Com ~54°, um corpo de altura h aparece ~0,73·h acima dos pés no chão,
  *  o mesmo deslocamento que o jogo 2D usava para clicar em monstros e jogadores. */
@@ -284,7 +285,7 @@ function portal(x: number, y: number, P: Pal, s: GL, g: GL) {
 interface Mdl {
   g: THREE.Group; body: THREE.Object3D; legs: THREE.Object3D[]; arms: THREE.Object3D[]; head: THREE.Object3D | null; wings: THREE.Object3D[];
   mats: THREE.MeshLambertMaterial[]; geos: THREE.BufferGeometry[]; shadow: THREE.Mesh; h: number; hover: number; quad?: boolean; float?: boolean;
-  sig?: string; yaw?: number; lx?: number; lz?: number; die?: number; k?: string; pet?: Mdl; px?: number; pz?: number; spr?: THREE.Sprite; beam?: THREE.Mesh; glowC?: string | null; arch?: string; wb?: boolean; fly?: boolean; ghost?: boolean;
+  art?: THREE.Sprite; artG?: THREE.Sprite; artGh?: THREE.Sprite; artT?: [THREE.Texture, THREE.Texture]; artW?: number; artS?: number; face?: number; sig?: string; yaw?: number; lx?: number; lz?: number; die?: number; k?: string; pet?: Mdl; px?: number; pz?: number; spr?: THREE.Sprite; beam?: THREE.Mesh; glowC?: string | null; arch?: string; wb?: boolean; fly?: boolean; ghost?: boolean;
 }
 const SHADOW_T = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!, gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(.6, 'rgba(0,0,0,.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return t; })();
 const SHADOW_M = new THREE.MeshBasicMaterial({ map: SHADOW_T, transparent: true, depthWrite: false });
@@ -481,9 +482,31 @@ function bakeModel(md: Mdl) {
 function disposeMdl(md: Mdl) {
   md.g.removeFromParent(); md.shadow.removeFromParent();
   for (const m of md.mats) m.dispose(); for (const g of md.geos) if (!sharedGeo.has(g)) g.dispose();
-  if (md.spr) (md.spr.material as THREE.Material).dispose(); if (md.beam) (md.beam.material as THREE.Material).dispose();
+  if (md.spr) (md.spr.material as THREE.Material).dispose(); if (md.artG) md.artG.material.dispose(); if (md.artGh) md.artGh.material.dispose(); if (md.beam) (md.beam.material as THREE.Material).dispose();
   if (md.pet) disposeMdl(md.pet);
 }
+
+// ---------- artes pintadas (Canva) como sprites ----------
+const artCache = new Map<HTMLImageElement, [THREE.Texture, THREE.Texture]>();
+/** Textura da arte e a mesma espelhada (o sprite sempre olha para a câmera; para virar de lado, troca a textura). */
+function artTex(im: HTMLImageElement): [THREE.Texture, THREE.Texture] {
+  let t = artCache.get(im); if (t) return t;
+  const a = new THREE.Texture(im); a.colorSpace = THREE.SRGBColorSpace; a.anisotropy = 4; a.needsUpdate = true;
+  const b = a.clone(); b.wrapS = THREE.RepeatWrapping; b.repeat.x = -1; b.offset.x = 1; b.needsUpdate = true;
+  artCache.set(im, t = [a, b]); return t;
+}
+/** Personagem ou monstro desenhado com a arte do Canva, de frente para a câmera.
+ *  s = altura do desenho na tela (em tiles); md.h fica na altura equivalente de um corpo em pé, para nome e barra de vida. */
+function artModel(im: HTMLImageElement, s: number, tint: string | null): Mdl {
+  const md = newMdl(), t = artTex(im), w = s * im.width / im.height;
+  const sm = new THREE.SpriteMaterial({ map: t[0], color: tint ?? '#ffffff', alphaTest: .4 }), spr = new THREE.Sprite(sm); spr.center.set(.5, 0); spr.scale.set(w, s, 1); md.body.add(spr);
+  const gm = new THREE.SpriteMaterial({ map: t[0], color: '#ffffff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), gs = new THREE.Sprite(gm); gs.center.set(.5, 0); gs.scale.set(w, s, 1); gs.renderOrder = 3; md.body.add(gs);
+  md.art = spr; md.artG = gs; md.artT = t; md.artW = w; md.artS = s; md.face = 1; md.mats.push(sm as unknown as THREE.MeshLambertMaterial);
+  md.h = s / .73; const sw = Math.max(.7, w * .7); md.shadow.scale.set(sw, 1, Math.max(.45, sw * .55)); return md;
+}
+/** Altura na tela de um monstro com arte: retrato pela altura do corpo, paisagem (bichos de quatro patas, dragões) pela largura. */
+function mobArtSize(im: HTMLImageElement, h: number) { const vis = h * .73; return im.width > im.height * 1.05 ? vis * 1.55 * im.height / im.width : vis * 1.05; }
+const camRight = new THREE.Vector3();
 
 // ---------- entidades ----------
 const mdls = new Map<number, Mdl>();
@@ -495,8 +518,8 @@ const beamGeo = new THREE.PlaneGeometry(.22, 1).translate(0, .5, 0);
 interface EntLike { id: number; k: string; info: any; x: number; y: number; hp: number; dir: number; moving: boolean; anim: number; atkUntil: number; flash?: number }
 export interface SyncOpts { you: number; target: number; ts: number; dt: number; lookOf: (e: EntLike) => Look }
 function sigOf(e: EntLike, look: Look | null) {
-  if (e.k === 'p') return JSON.stringify(look) + '|' + (e.info.wings ?? '') + '|' + (e.info.pet ?? '');
-  if (e.k === 'm') return `${e.info.mob}|${e.info.g ? 1 : 0}|${e.info.wb ? 1 : 0}|${e.info.h ? 1 : 0}`;
+  if (e.k === 'p') return artVer + '|' + JSON.stringify(look) + '|' + (e.info.wings ?? '') + '|' + (e.info.pet ?? '');
+  if (e.k === 'm') return `${artVer}|${e.info.mob}|${e.info.g ? 1 : 0}|${e.info.wb ? 1 : 0}|${e.info.h ? 1 : 0}`;
   if (e.k === 'd') return `${e.info.key}|${e.info.rarity}|${e.info.pl}`;
   return e.k + (e.info.mob ?? '');
 }
@@ -505,11 +528,13 @@ function petModel(key: string): Mdl {
   md.fly = key === 'pet_angel' || key === 'pet_imp' || key === 'pet_dragon'; bakeModel(md); return md;
 }
 function build(e: EntLike, look: Look | null): Mdl {
-  if (e.k === 'p') { const md = hero(look!); if (e.info.wings) addWings(md, e.info.wings); bakeModel(md); if (e.info.pet) { md.pet = petModel(e.info.pet); entG.add(md.pet.g); entG.add(md.pet.shadow); } return md; }
+  if (e.k === 'p') { const ca = classArt(look!.cls ?? 'dark_warrior'), md = ca ? artModel(ca, 1.32, null) : hero(look!); if (e.info.wings) addWings(md, e.info.wings); bakeModel(md); if (e.info.pet) { md.pet = petModel(e.info.pet); entG.add(md.pet.g); entG.add(md.pet.shadow); } return md; }
   if (e.k === 'm') {
     const key = e.info.mob, sz = mobSize(key) / 32;
     const cols: [string, string, string] = e.info.g ? ['#d9a62a', '#a8761a', '#fff2a0'] : sampleCols(key, mobSprites(key)[0][0]);
-    const md = creature(key, cols, 1.75 * Math.pow(sz / 1.75, .6) * (e.info.wb ? 1.4 : e.info.h ? 1.1 : 1), e.info.g ? '#a07010' : e.info.wb ? '#801010' : e.info.h ? '#40106a' : null);
+    const h = 1.75 * Math.pow(sz / 1.75, .6) * (e.info.wb ? 1.4 : e.info.h ? 1.1 : 1), ma = mobArt(key);
+    const md = ma ? artModel(ma, mobArtSize(ma, h), e.info.g ? '#ffd76a' : e.info.wb ? '#ff8a8a' : e.info.h ? '#c9a4ff' : null)
+      : creature(key, cols, h, e.info.g ? '#a07010' : e.info.wb ? '#801010' : e.info.h ? '#40106a' : null);
     md.wb = !!e.info.wb; bakeModel(md); return md;
   }
   if (e.k === 's') { const c = e.info.mob === 'wisp' ? '#6dff9c' : '#a04dff'; return creature(e.info.mob === 'wisp' ? 'wisp' : 'shade', [c, shade(c, -40), '#ffffff'], .9, null); }
@@ -525,7 +550,7 @@ function build(e: EntLike, look: Look | null): Mdl {
 }
 /** Atualiza os modelos 3D a partir das entidades que o servidor mandou. */
 export function syncEnts(ents: Map<number, EntLike>, o: SyncOpts) {
-  const { ts, dt } = o;
+  const { ts, dt } = o; camRight.setFromMatrixColumn(cam.matrixWorld, 0);
   for (const e of ents.values()) {
     const look = e.k === 'p' ? o.lookOf(e) : null, sig = sigOf(e, look);
     let md = mdls.get(e.id);
@@ -569,6 +594,7 @@ function animate(md: Mdl, e: EntLike, o: SyncOpts) {
   const key = flash ? 'f' : tier ? 't' : base ?? '-';
   if (key !== md.glowC || tier) { md.glowC = key; for (const m of md.mats) { if (!m.emissive || (m as any).userData.glow) continue;
     if (flash) { m.emissive.set('#ffffff'); m.emissiveIntensity = .7; } else if (tier) { m.emissive.set(tier); m.emissiveIntensity = .16 + Math.sin(ts / 260) * .1; } else if (base) { m.emissive.set(base); m.emissiveIntensity = .35; } else { m.emissive.set('#000000'); m.emissiveIntensity = 0; } } }
+  if (md.art) animArt(md, e, ts, moving, atk, dead, flash, tier, base);
   // pet: acompanha ao lado, com atraso
   if (md.pet) { const p = md.pet, side = Math.cos(md.yaw ?? 0) >= 0 ? 1 : -1, tx = e.x + side * 1.3, tz = e.y + .2;
     if (md.px === undefined || Math.hypot(tx - md.px, tz - (md.pz ?? 0)) > 6) { md.px = tx; md.pz = tz; } else { md.px += (tx - md.px) * Math.min(1, dt * 4.5); md.pz! += (tz - md.pz!) * Math.min(1, dt * 4.5); }
@@ -576,11 +602,26 @@ function animate(md: Mdl, e: EntLike, o: SyncOpts) {
     const pw = pv > .08 ? Math.atan2(tx - md.px, tz - md.pz!) : (md.yaw ?? 0); p.yaw = (p.yaw ?? 0) + angD(p.yaw ?? 0, pw) * Math.min(1, dt * 8); p.g.rotation.y = p.yaw;
     p.legs.forEach((l, i) => { l.rotation.x = pv > .08 && !p.fly ? Math.sin(ts / 80 + i * Math.PI) * .6 : 0; }); if (p.wings.length) p.wings.forEach((w, i) => { w.rotation.y = (i ? 1 : -1) * (.55 + Math.sin(ts / 90) * .5); }); }
 }
+/** Arte pintada: vira para o lado em que anda (espelhando a textura), balança ao andar, avança no golpe e deita ao morrer. */
+function animArt(md: Mdl, e: EntLike, ts: number, moving: boolean, atk: number, dead: boolean, flash: boolean, tier: string | null, base: string | null) {
+  const spr = md.art!, gs = md.artG!, sm = spr.material, gm = gs.material, w = md.artW!, s = md.artS!;
+  const d = Math.sin(md.yaw ?? 0) * camRight.x + Math.cos(md.yaw ?? 0) * camRight.z; if (Math.abs(d) > .2) md.face = d < 0 ? -1 : 1;
+  const map = md.artT![md.face === -1 ? 1 : 0]; if (sm.map !== map) { sm.map = map; gm.map = map; if (md.artGh) md.artGh.material.map = map; }
+  const walk = moving ? Math.sin(e.anim * Math.PI) * .04 : Math.sin(ts / 520 + e.id) * .012, hit = atk >= 0 ? Math.sin(atk * Math.PI) : 0;
+  const sy = s * (1 + walk + hit * .05), sx = w * (1 - walk * .5 + hit * .06);
+  for (const o of [spr, gs, md.artGh]) if (o) o.scale.set(sx, sy, 1);
+  const rot = dead ? (md.face ?? 1) * Math.PI / 2 : -(md.face ?? 1) * hit * .16; sm.rotation = rot; gm.rotation = rot; if (md.artGh) md.artGh.material.rotation = rot;
+  if (dead) md.g.rotation.set(0, md.yaw ?? 0, 0);
+  if (flash) { gm.color.set('#ffffff'); gm.opacity = .75; } else if (tier) { gm.color.set(tier); gm.opacity = .22 + Math.sin(ts / 260) * .12; } else if (base) { gm.color.set(base); gm.opacity = .3 + Math.sin(ts / 300) * .1; } else gm.opacity = 0;
+  gs.visible = gm.opacity > .01;
+}
 /** Silhueta do seu personagem: aparece só onde ele está escondido atrás de casas, árvores e paredes. */
 const GHOST = new THREE.MeshBasicMaterial({ color: 0xcfe8ff, transparent: true, opacity: .4, depthWrite: false, depthFunc: THREE.GreaterDepth, fog: false });
 function addGhost(md: Mdl) {
   md.ghost = true; const list: THREE.Mesh[] = []; md.g.traverse(o => { o.layers.set(1); if ((o as THREE.Mesh).isMesh && !(o as any).isSprite) list.push(o as THREE.Mesh); });
   for (const m of list) { const gm = new THREE.Mesh(m.geometry, GHOST); gm.castShadow = false; gm.layers.set(2); m.add(gm); }
+  if (md.art) { const gh = new THREE.Sprite(new THREE.SpriteMaterial({ map: md.art.material.map, color: 0xcfe8ff, transparent: true, opacity: .4, depthWrite: false, depthFunc: THREE.GreaterDepth, fog: false }));
+    gh.center.set(.5, 0); gh.scale.copy(md.art.scale); gh.layers.set(2); md.body.add(gh); md.artGh = gh; }
   if (md.pet) md.pet.g.traverse(o => o.layers.set(1));
 }
 /** Altura da cabeça (para nomes e barras de vida). */

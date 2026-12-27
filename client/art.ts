@@ -1,6 +1,7 @@
-// Toda a arte do jogo é pixel art original gerada por código: não há arquivo externo.
+// Pixel art gerada por código. As artes pintadas do Canva ficam em public/art/ (ver arts.ts) e entram por cima quando existem.
 import { classOf, ITEMS, MOBS, SETS, WING_THEME } from '../shared/data';
 import { T, Obj } from '../shared/world';
+import { weaponArt } from './arts';
 
 export type Cv = HTMLCanvasElement;
 // ---------- alta resolução: cada sprite ganha o dobro de pixels, com bordas suavizadas ----------
@@ -679,8 +680,16 @@ export const mobSize = (k: string) => ({ bogtoad: 44, venomspider: 54, swamphag:
 
 // ---------- ícones ----------
 const iconCache = new Map<string, Cv>();
+/** Desenha uma arte pintada (Canva) centralizada num quadro de n×n pixels, sem distorcer. */
+function fitArt(im: HTMLImageElement, n: number): Cv {
+  const c = cv(n, n), g = ctx(c), s = Math.min((n - 2) / im.width, (n - 2) / im.height), w = im.width * s, h = im.height * s;
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(im, (n - w) / 2, (n - h) / 2, w, h); noHd.add(c); return c;
+}
 export function icon(key: string | null): Cv {
-  const k = key ?? 'gold'; let c = iconCache.get(k); if (c) return c;
+  const wa = key ? weaponArt(key) : null, k = (key ?? 'gold') + (wa ? '|art' : ''); let c = iconCache.get(k); if (c) return c;
+  if (wa) { // arma com arte do Canva: o ícone de 28 px tem as versões 2× e 3× pintadas, não ampliadas pixel a pixel
+    c = fitArt(wa, 28); noHd.delete(c); const h2 = fitArt(wa, 56), h3 = fitArt(wa, 84); hdCache.set(c, h2); hd3Cache.set(c, h3); iconCache.set(k, c); return c;
+  }
   c = cv(28, 28); const g = ctx(c), d = key ? ITEMS[key] : null, t = d?.tint ?? '#888', l = shade(t, 40), dk = shade(t, -35);
   if (!d) { for (const [x, y] of [[6, 14], [14, 14], [10, 8]]) { ell(g, x + 4, y + 4, 5, 4, '#e0b03a'); ell(g, x + 3, y + 3, 3, 2, '#ffe28a'); } }
   else if (d.kind === 'potion') { const col = d.heal ? '#e0425a' : '#3f7fe8', tier = (d.heal ?? 0) >= 2000 || (d.mana ?? 0) >= 1000 ? 2 : (d.heal ?? 0) >= 400 || (d.mana ?? 0) >= 250 ? 1 : 0; r(g, 11, 3, 6, 3, tier ? '#e0b03a' : '#a87b4a'); r(g, 11, 6, 6, 4, '#cfe3ee'); ell(g, 14, 17, 8 + (tier ? 1 : 0), 7 + tier, col); ell(g, 14, 19, 6, 4, shade(col, -30)); ell(g, 11, 14, 3, 2, '#fff'); if (tier) r(g, 6, 15, 16, 2, '#e0b03a'); if (tier === 2) { r(g, 10, 1, 2, 3, '#ffe9a8'); r(g, 16, 1, 2, 3, '#ffe9a8'); r(g, 13, 0, 2, 3, '#fff'); } }

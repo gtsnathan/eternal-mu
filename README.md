@@ -1,4 +1,4 @@
-# Eternal MU · versão 0.50
+# Eternal MU · versão 0.51
 
 MMORPG em 3D (Three.js) com servidor autoritativo em Cloudflare Workers, Durable Objects (um por mapa) e D1.
 
@@ -66,6 +66,10 @@ O painel edita taxas de XP, moedas, drops e joias, cada monstro, as chances das 
 - `migrations/`: esquema do banco
 
 Depois de alterar `client/` ou `shared/`, rode `npm run build`.
+
+## Novidades da 0.51
+
+Artes pintadas (feitas no Canva) dentro do jogo: as 5 classes e 8 monstros viram sprites de frente para a câmera, 9 armas ganham ícone pintado e 8 mapas mostram a arte do cenário ao entrar. Ficam em `public/art/` e a lista está em `client/arts.ts`; quem não tem arte continua em 3D. O botão **Visual** no menu alterna entre as artes e os modelos 3D.
 
 ## Novidades da 0.50
 

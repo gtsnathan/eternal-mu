@@ -323,6 +323,11 @@ body.boss #tframe{display:none!important}
 .touch #chattabs button{min-height:26px;font-size:12px}
 @media (orientation:landscape) and (max-height:500px){.touch #chattabs button{min-height:20px;padding:1px 6px;font-size:10px}}
 .cell.msel{outline:2px dashed #7ad0ff;outline-offset:1px;box-shadow:0 0 10px #7ad0ff99}
+#mapcard{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:40;pointer-events:none;opacity:0;text-align:center;width:min(440px,82vw)}
+#mapcard img{width:100%;display:block;border:2px solid #c9a44c;border-radius:6px;box-shadow:0 6px 28px rgba(0,0,0,.7);image-rendering:auto}
+#mapcard div{margin-top:8px;font:700 22px Georgia,serif;color:#f0d890;text-shadow:0 2px 6px #000,0 0 12px rgba(0,0,0,.8);letter-spacing:.04em}
+#mapcard.on{animation:mapcard 3.2s ease forwards}
+@keyframes mapcard{0%{opacity:0;transform:translate(-50%,10px)}12%{opacity:1;transform:translate(-50%,0)}75%{opacity:1}100%{opacity:0}}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&display=swap" rel="stylesheet">
 
@@ -378,7 +383,7 @@ body.boss #evbar{top:calc(52px + env(safe-area-inset-top))}
   <div id="duelbar"></div>
   <div id="invite" class="p"><div id="invt"></div><div class="row"><button class="main" id="inva">Aceitar</button><button id="invd">Recusar</button></div></div>
   <div class="mini p"><canvas id="minimap" width="146" height="112"></canvas><div class="minfo"><span id="where"></span><span id="conn">●</span></div></div>
-  <div class="menu p"><button id="chatb" class="tonly" title="Chat">💬</button><button data-w="inv">Bolsa</button><button data-w="char" class="extra">Perfil</button><button data-w="map" class="extra">Mapa</button><button data-w="rank" class="extra">Rank</button><button data-w="skills" class="extra" title="Livro de habilidades (tecla H)">Habilidades</button><button data-w="guild" class="extra">Guilda</button><button data-w="ach" id="achb" class="extra" title="Conquistas (tecla K)">Conquistas</button><button id="auto" title="Auto ataque: ataca e usa habilidades sozinho">⚔<span class="lbl"> Auto</span></button><button id="autoloot" title="Coleta ligada: pega os itens sozinho. Desligada: não pega nada, só ataca (clique num item para pegar só ele)">✋<span class="lbl"> Coleta</span></button><button id="snd" title="Som">🔊<span class="lbl"> Som</span></button><button id="gfx" class="extra">Gráf: Auto</button><button id="exit" class="extra">Sair</button><button id="more" class="tonly" title="Mais">☰</button><span class="ver extra"></span></div>
+  <div class="menu p"><button id="chatb" class="tonly" title="Chat">💬</button><button data-w="inv">Bolsa</button><button data-w="char" class="extra">Perfil</button><button data-w="map" class="extra">Mapa</button><button data-w="rank" class="extra">Rank</button><button data-w="skills" class="extra" title="Livro de habilidades (tecla H)">Habilidades</button><button data-w="guild" class="extra">Guilda</button><button data-w="ach" id="achb" class="extra" title="Conquistas (tecla K)">Conquistas</button><button id="auto" title="Auto ataque: ataca e usa habilidades sozinho">⚔<span class="lbl"> Auto</span></button><button id="autoloot" title="Coleta ligada: pega os itens sozinho. Desligada: não pega nada, só ataca (clique num item para pegar só ele)">✋<span class="lbl"> Coleta</span></button><button id="snd" title="Som">🔊<span class="lbl"> Som</span></button><button id="gfx" class="extra">Gráf: Auto</button><button id="arts" class="extra" title="Troca entre as artes pintadas e os modelos 3D">Visual: Artes</button><button id="exit" class="extra">Sair</button><button id="more" class="tonly" title="Mais">☰</button><span class="ver extra"></span></div>
   <div id="notes"></div>
   <div id="chat" class="p"><div id="log"></div><form class="chatline" id="chatf"><button type="button" id="chan">Local</button><input id="chati" type="text" maxlength="160" placeholder="Enter para falar" autocomplete="off"></form></div>
   <div id="stick" class="p"><i></i></div>

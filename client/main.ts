@@ -4,6 +4,7 @@ import { ARENAS, arenaFor } from '../shared/world';
 import { jewelChance, skillReach, selfArea, ARENA_TICKET_PRICE, PET_RECIPES, petText, GUILD_LVL, GUILD_GOLD, GUILD_MAX, GUILD_COLORS, GUILD_RANKS, GUILD_XP, GUILD_XP_MAX, fmtRes, MR_RESETS, MR_GOLD, MR_POINTS, WTYPE_NAME, MASTER_NODES, MASTER_NODE_MAX, JEWEL_PACKS, WING_RECIPES, EXC_TEXT, glowTier, JEWELS, canWield, CLASSES, classOf, CONFIG, fullSetOf, setCounts, SETS, SET_PIECES, HAIR_COLORS, HAIR_STYLES, ItemInst, ITEMS, itemStat, MOBS, RARITY, sellPrice, SHOPS, SLOTS, SLOT_NAMES } from '../shared/data';
 import { VERSION } from '../shared/version';
 import * as R3 from './r3d';
+import { mapArt, artsOn, setArts, classArt, onArts } from './arts';
 import { quests } from '../shared/quests';
 import { travelList, trapUp, findPath, getMap, GameMap, Npc, step, T } from '../shared/world';
 import { goldSprites, pressSprite, chestSprite, WING_ROOT, wingSprites, gfx, hdCtx, hdOf, noHd, tintFrame, archSprite, crystalSprite, cv, Cv, edge, FRAME_H, FRAME_W, glowSprite, heroSprites, icon, skillIcon, tilePrio, Look, lookFromGear, mobSize, mobSprites, objSprite, tile , petSprites } from './art';
@@ -15,7 +16,7 @@ async function api(path: string, body?: unknown) {
   const r = await fetch('/api/' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error ?? 'Falha de rede.'), { status: r.status }); return j;
 }
-const portrait = (c: { hair_color: number; hair_style: number; class: string }) => { const s = cv(FRAME_W * 2, FRAME_H * 2); s.getContext('2d')!.drawImage(hdOf(heroSprites(lookFromGear(c.class, HAIR_COLORS[c.hair_color], c.hair_style, { weapon: classOf(c.class).weapon }))[0][0]), 0, 0); s.style.width = '40px'; s.style.height = '56px'; return s; };
+const portrait = (c: { hair_color: number; hair_style: number; class: string }) => { const s = cv(FRAME_W * 2, FRAME_H * 2), ca = classArt(classOf(c.class).key); if (ca) { const x = s.getContext('2d')!, k = Math.min(s.width / ca.width, s.height / ca.height), w = ca.width * k, h = ca.height * k; x.imageSmoothingQuality = 'high'; x.drawImage(ca, (s.width - w) / 2, s.height - h, w, h); s.style.imageRendering = 'auto'; return s; } s.getContext('2d')!.drawImage(hdOf(heroSprites(lookFromGear(c.class, HAIR_COLORS[c.hair_color], c.hair_style, { weapon: classOf(c.class).weapon }))[0][0]), 0, 0); s.style.width = '40px'; s.style.height = '56px'; return s; };
 
 // ---------- telas de conta ----------
 function showAuth(register = false, msg = '') {
@@ -240,7 +241,7 @@ function updateHud() {
   if ($('#w-char').style.display === 'block') renderChar();
   if ($('#w-shop').style.display === 'block') renderShop();
 }
-function drawPortrait() { const c = $<HTMLCanvasElement>('#portrait'), x = c.getContext('2d')!; x.clearRect(0, 0, 80, 96); x.imageSmoothingEnabled = false; x.drawImage(hdOf(heroSprites(myGear())[0][0]), 0, 16, 80, 96, 0, 0, 80, 96); }
+function drawPortrait() { const c = $<HTMLCanvasElement>('#portrait'), x = c.getContext('2d')!; x.clearRect(0, 0, 80, 96); const ca = classArt(myCls.key); if (ca) { const k = 80 / ca.width * 1.25, w = ca.width * k, h = ca.height * k; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(ca, (80 - w) / 2, 2, w, h); return; } x.imageSmoothingEnabled = false; x.drawImage(hdOf(heroSprites(myGear())[0][0]), 0, 16, 80, 96, 0, 0, 80, 96); }
 function myGear(): Look { const by = (s: string) => items.find(i => i.equip === s)?.key ?? null; return lookFromGear(myCls.name, HAIR_COLORS[myLook.hc], myLook.hs, { helm: by('helm'), armor: by('armor'), pants: by('pants'), boots: by('boots'), weapon: by('weapon') }); }
 
 // ---------- janelas ----------
@@ -721,6 +722,17 @@ function resize() {
   RS = rs; R3.glSize(cssW, cssH, Math.min(dpr, 1) * .75 + (quality ? Math.min(dpr, [1, 1, 1.5, 2][quality]) - Math.min(dpr, 1) * .75 : 0), quality);
 }
 const QNAME = ['Baixa', 'Média', 'Alta', 'Ultra'];
+/** Cartão com a arte do cenário (Canva) ao entrar num mapa: aparece e some sozinho. */
+function mapCard(m: GameMap) {
+  const im = mapArt(m.id); if (!im) return;
+  let el = document.getElementById('mapcard'); if (!el) { el = document.createElement('div'); el.id = 'mapcard'; document.body.appendChild(el); }
+  el.innerHTML = ''; const pic = document.createElement('img'); pic.src = im.src; pic.alt = ''; const nm = document.createElement('div'); nm.textContent = m.name; el.append(pic, nm);
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+}
+const artsLbl = () => { $('#arts').textContent = artsOn() ? 'Visual: Artes' : 'Visual: 3D'; };
+$('#arts').onclick = () => { setArts(!artsOn()); artsLbl(); log(artsOn() ? 'Visual com as artes pintadas.' : 'Visual com os modelos 3D.', 'sys'); };
+artsLbl();
+onArts(() => { if (running) { drawPortrait(); renderInv(); } });
 function applyGfx() { gfx.hd = quality > 0; resize(); chunks.clear(); labels.clear(); $('#gfx').textContent = gfxAuto ? `Gráf: Auto (${QNAME[quality]})` : `Gráf: ${QNAME[quality]}`; }
 $('#gfx').onclick = () => { if (gfxAuto) { gfxAuto = false; quality = 3; } else if (quality > 0) quality--; else { gfxAuto = true; quality = 2; } try { localStorage.setItem('em_gfx', gfxAuto ? 'auto' : String(quality)); } catch { /* */ } gfxHold = performance.now() + 4000; applyGfx(); };
 addEventListener('resize', resize); resize(); requestAnimationFrame(menuFrame);
@@ -800,7 +812,7 @@ function frame(ts: number) {
   }
   const W = canvas.width, H = canvas.height, sh = ts < shakeUntil ? shakeAmp * (shakeUntil - ts) / 160 / 32 : 0;
   if (chunkMap !== map.id) buildRows(map);
-  if (R3.mapId() !== map.id) { R3.clearEnts(); const mm = map; R3.buildMap(mm, (cx, cy) => bakeChunk(mm, cx, cy), n => npcLooks[n.look]); }
+  if (R3.mapId() !== map.id) { mapCard(map); R3.clearEnts(); const mm = map; R3.buildMap(mm, (cx, cy) => bakeChunk(mm, cx, cy), n => npcLooks[n.look]); }
   R3.placeCam(camX, camY, (Math.random() - .5) * sh, (Math.random() - .5) * sh);
   if (a) {
     if (holdAtk && !target) { const w = toWorld(curX, curY), m = mobAt(w.x, w.y) ?? nearestMob(7); if (m) attack(m); }
