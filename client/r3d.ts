@@ -630,12 +630,75 @@ function artWeapon(md: Mdl, W: THREE.Group, key: string): boolean {
 /** Tipo da arma que o herói segura (a do equipamento ou a padrão da classe). */
 function weaponType(look: Look, cls: string) { const wd = look.weapon ? ITEMS[look.weapon] : null; return wd?.wtype ?? (cls === 'mystic_archer' ? 'bow' : cls === 'arcane_wizard' || cls === 'shadow_summoner' ? 'staff' : 'sword'); }
 /** Monta a arma dentro do grupo W (a lâmina cresce para +y antes do giro de cada tipo). */
+/** 0.65: armas com forma própria por tipo e por faixa de nível. 0 ferro simples · 1 cavaleiro (guarda dourada, gema) · 2 elemental (lâmina ondulada, cristais, runas)
+ *  · 3 demoníaca (serrilhada, espinhos, caveira) · 4 celestial (asas, anel de luz, fragmentos flutuando). Valem na mão, no chão e no ícone. */
+const W_TIERS = [12, 26, 44, 56, 70, 90, 110, 120, 150, 180, 210, 240, 270, 300, 340];
+function weaponTheme(lvl: number) { let i = -1; for (let k = 0; k < W_TIERS.length; k++) if (lvl >= W_TIERS[k]) i = k; return { i: Math.max(0, i), th: i < 2 ? 0 : i < 5 ? 1 : i < 8 ? 2 : i < 11 ? 3 : 4 }; }
+function weaponV2(md: Mdl, W: THREE.Group, wt: string, lvl: number, col: string): boolean {
+  const { i, th } = weaponTheme(lvl), k = 1 + i * .02, metal = lam(md, th === 3 ? '#3a3440' : th === 4 ? '#eef0f6' : th === 2 ? shade(col, 30) : '#c4ccd8'), bl = th >= 2 ? glowM(md, col) : lam(md, th === 1 ? shade(col, 10) : col);
+  const leather = lam(md, th === 3 ? '#2a1418' : th === 4 ? '#f2e6c8' : '#4a2e1c'), gold = lam(md, th === 3 ? '#8a2a2a' : th === 4 ? '#ffd76a' : '#c9a44c'), gem = glowM(md, th === 3 ? '#ff3a4a' : th === 4 ? '#ffffff' : col), dark = lam(md, '#1a1418');
+  const ring = (y: number, r: number, m: THREE.Material) => mesh(md, TOR, m, W, 0, y, 0, r, r, r * 1.4, Math.PI / 2);
+  const grip = (y0: number, len: number, r = .03) => { mesh(md, CYL, leather, W, 0, y0 + len / 2, 0, r, len, r); for (let q = 1; q < 4; q++) ring(y0 + len * q / 4, r * 1.15, gold); mesh(md, th >= 2 ? OCT : SPH0, th >= 1 ? gem : metal, W, 0, y0 - .03, 0, r * 1.6, r * (th >= 2 ? 2.6 : 1.6), r * 1.6); };
+  const guard = (y: number, w: number) => { if (th === 0) { mesh(md, BOX, metal, W, 0, y, 0, w, .045, .06); return; }
+    mesh(md, BOX, gold, W, 0, y, 0, w * .55, .06, .07); mesh(md, SPH0, gem, W, 0, y, .03, .035, .035, .02);
+    for (const sx of [-1, 1]) { if (th === 1) mesh(md, CONE, gold, W, sx * w * .38, y - .03, 0, .03, .14, .03, 0, 0, sx * 2.2);
+      else if (th === 2) { mesh(md, OCT, gem, W, sx * w * .35, y + .02, 0, .04, .1, .03, 0, 0, sx * .6); mesh(md, OCT, metal, W, sx * w * .5, y - .02, 0, .025, .07, .02, 0, 0, sx * 1.2); }
+      else if (th === 3) { for (let q = 0; q < 3; q++) mesh(md, CONE, dark, W, sx * (w * .3 + q * .06), y + .02 - q * .02, 0, .02, .14 - q * .02, .02, 0, 0, sx * (1.2 + q * .35)); mesh(md, SPH0, lam(md, '#d8d0b8'), W, 0, y - .06, .03, .05, .05, .04); }
+      else for (let q = 0; q < 4; q++) mesh(md, CONE, q % 2 ? gold : metal, W, sx * (w * .25 + q * .05), y + .04 + q * .03, -.01, .03, .2 - q * .025, .012, 0, 0, sx * (1.0 + q * .22)); }
+    if (th === 4) mesh(md, TOR, gem, W, 0, y + .02, 0, .1, .1, .1, Math.PI / 2); };
+  const blade = (y0: number, L: number, w: number) => {
+    if (th === 2) { const n = 4; for (let q = 0; q < n; q++) mesh(md, BOX, bl, W, (q % 2 ? 1 : -1) * w * .08, y0 + L * (q + .5) / n, 0, w * (1 - q * .12), L / n * 1.08, .025, 0, 0, (q % 2 ? -1 : 1) * .12); mesh(md, CONE, bl, W, 0, y0 + L + .06, 0, w * .3, .14, .0125); for (let q = 0; q < 3; q++) mesh(md, OCT, metal, W, 0, y0 + L * (q + 1) / 4, .016, .015, .03, .004); return; }
+    mesh(md, BOX, th === 3 ? metal : bl, W, 0, y0 + L / 2, 0, w, L, .025); mesh(md, CONE, th === 3 ? metal : bl, W, 0, y0 + L + w * .55, 0, w * .5, w * 1.1, .0125);
+    if (th === 1) mesh(md, BOX, lam(md, shade(col, -30)), W, 0, y0 + L * .45, .014, w * .25, L * .75, .004);
+    if (th === 3) { mesh(md, BOX, bl, W, 0, y0 + L / 2, .014, w * .2, L * .9, .004); for (let q = 0; q < 6; q++) for (const sx of [-1, 1]) mesh(md, CONE, metal, W, sx * w * .55, y0 + L * (q + .5) / 6, 0, .018, .06, .01, 0, 0, sx * -2.1); }
+    if (th === 4) { mesh(md, BOX, gem, W, 0, y0 + L / 2, .014, w * .3, L * .92, .004); for (const sx of [-1, 1]) for (let q = 0; q < 2; q++) mesh(md, OCT, bl, W, sx * w * 1.4, y0 + L * (.35 + q * .35), 0, .025, .07, .02); } };
+  switch (wt) {
+    case 'sword': case 'gsword': { const g = wt === 'gsword', L = (g ? 1.1 : .76) * k, w = (g ? .11 : .07) * (th === 0 ? 1 : 1.1); W.rotation.x = Math.PI / 2; grip(-.02, g ? .26 : .17); guard(g ? .26 : .17, g ? .36 : .26); blade(g ? .29 : .2, L, w); return true; }
+    case 'axe': { W.rotation.x = Math.PI / 2; const H = .85 * k; grip(0, H * .55, .03); mesh(md, CYL, th === 4 ? metal : leather, W, 0, H * .78, 0, .032, H * .5, .032);
+      const head = (sx: number, big: number) => { mesh(md, BOX, th === 3 ? metal : bl, W, sx * .1 * big, H * .9, 0, .16 * big, .14 * big, .03); mesh(md, OCT, th >= 2 ? bl : metal, W, sx * .2 * big, H * .9, 0, .06 * big, .2 * big, .022); for (const sy of [-1, 1]) mesh(md, OCT, th >= 2 ? bl : metal, W, sx * .2 * big, H * .9 + sy * .13 * big, 0, .035 * big, .07 * big, .02, 0, 0, sx * sy * -.6); };
+      head(1, 1 + th * .08); if (th >= 1) head(-1, th === 1 ? .55 : 1 + th * .08); mesh(md, BOX, gold, W, 0, H * .9, 0, .07, .12, .06);
+      if (th === 3) { mesh(md, CONE, dark, W, 0, H * 1.08, 0, .04, .2, .04); mesh(md, SPH0, lam(md, '#d8d0b8'), W, 0, H * .9, .04, .05, .05, .04); } if (th === 4) { mesh(md, TOR, gem, W, 0, H * .9, 0, .14, .14, .2, Math.PI / 2); for (const sx of [-1, 1]) mesh(md, CONE, metal, W, sx * .1, H * 1.02, 0, .03, .2, .012, 0, 0, sx * .5); }
+      if (th === 2) mesh(md, OCT, gem, W, 0, H * 1.05, 0, .04, .12, .04); return true; }
+    case 'mace': { W.rotation.x = Math.PI / 2; const H = .62 * k; grip(0, H * .5, .03); mesh(md, CYL, metal, W, 0, H * .75, 0, .03, H * .5, .03); const hm = th >= 2 ? bl : metal;
+      mesh(md, th === 2 ? OCT : th === 4 ? SPH0 : DOD, hm, W, 0, H, 0, .12, .13, .12); const n = 4 + th * 2;
+      for (let q = 0; q < n; q++) { const a = q / n * Math.PI * 2; if (th <= 1) mesh(md, BOX, metal, W, Math.cos(a) * .12, H, Math.sin(a) * .12, .05, .16, .02, 0, -a, 0); else mesh(md, CONE, th === 4 ? gold : metal, W, Math.cos(a) * .13, H + (q % 2 ? .04 : -.04), Math.sin(a) * .13, .025, .1, .025, Math.sin(a) * 1.57, 0, -Math.cos(a) * 1.57); }
+      mesh(md, CONE, metal, W, 0, H + .17, 0, .03, .1, .03); if (th === 4) mesh(md, TOR, gem, W, 0, H, 0, .2, .2, .2); return true; }
+    case 'spear': { W.rotation.x = Math.PI / 2; const H = 1.6 * k; mesh(md, CYL, th === 4 ? metal : leather, W, 0, H / 2 - .3, 0, .026, H, .026); for (let q = 0; q < 3; q++) ring(-.1 + q * .08, .03, gold);
+      const top = H - .3; mesh(md, CONE, th === 3 ? metal : bl, W, 0, top + .18, 0, .06 + th * .008, .34 + th * .04, .02); mesh(md, BOX, gold, W, 0, top, 0, .1, .04, .05);
+      if (th >= 1) for (const sx of [-1, 1]) mesh(md, CONE, th === 3 ? dark : bl, W, sx * .07, top + .04, 0, .025, .14 + th * .02, .012, 0, 0, sx * (th === 4 ? -.8 : -1.1));
+      if (th === 2) mesh(md, OCT, gem, W, 0, top - .05, 0, .035, .08, .035); if (th === 3) for (let q = 0; q < 4; q++) mesh(md, CONE, dark, W, 0, top - .08 - q * .06, 0, .03, .08, .03, Math.PI);
+      if (th === 4) { mesh(md, TOR, gem, W, 0, top + .1, 0, .12, .12, .12, Math.PI / 2); for (const sx of [-1, 1]) for (let q = 0; q < 3; q++) mesh(md, CONE, q % 2 ? gold : metal, W, sx * (.08 + q * .04), top - .02 + q * .03, 0, .025, .16 - q * .03, .01, 0, 0, sx * (1 + q * .25)); }
+      if (th <= 1) for (let q = 0; q < 3; q++) mesh(md, CONE, lam(md, '#b8302a'), W, (q - 1) * .02, top - .1, 0, .015, .12, .015, Math.PI); return true; }
+    case 'staff': case 'scepter': { const st = wt === 'staff', L = (st ? 1.55 : .85) * k, top = L - .28; mesh(md, CYL, th === 3 ? dark : th === 4 ? lam(md, '#f2ead8') : leather, W, 0, L / 2 - .3, 0, st ? .032 : .028, L, st ? .032 : .028); for (let q = 0; q < (st ? 4 : 2); q++) ring(-.05 + q * .25, .035, gold); const HG = new THREE.Group(); HG.position.y = top; HG.scale.setScalar(st ? 1.8 : 1.6); W.add(HG);
+      if (th === 0) { mesh(md, DOD, leather, HG, 0, .04, 0, .08, .09, .08); mesh(md, SPH0, gem, HG, 0, .08, .05, .035, .035, .035); }
+      else if (th === 1) { for (let q = 0; q < 4; q++) { const a = q / 4 * Math.PI * 2; mesh(md, CONE, gold, HG, Math.sin(a) * .06, .02, Math.cos(a) * .06, .02, .22, .02, Math.cos(a) * .45, 0, -Math.sin(a) * .45); } mesh(md, SPH, gem, HG, 0, .1, 0, .08, .08, .08); }
+      else if (th === 2) { mesh(md, OCT, gem, HG, 0, .14, 0, .07, .2, .07); for (let q = 0; q < 5; q++) { const a = q / 5 * Math.PI * 2; mesh(md, OCT, q % 2 ? metal : bl, HG, Math.sin(a) * .08, .04, Math.cos(a) * .08, .03, .12, .03, Math.cos(a) * .5, 0, -Math.sin(a) * .5); } }
+      else if (th === 3) { mesh(md, SPH0, lam(md, '#d8d0b8'), HG, 0, .06, 0, .09, .09, .09); for (const sx of [-1, 1]) { mesh(md, CONE, dark, HG, sx * .08, .16, 0, .03, .2, .03, 0, 0, sx * -.6); mesh(md, SPH0, gem, HG, sx * .035, .07, .08, .02, .02, .01); } mesh(md, OCT, gem, HG, 0, .26, 0, .04, .09, .04); }
+      else { mesh(md, SPH, gem, HG, 0, .14, 0, .07, .07, .07); mesh(md, TOR, gold, HG, 0, .14, 0, .14, .14, .14, Math.PI / 2); mesh(md, TOR, bl, HG, 0, .14, 0, .18, .18, .1, .6, 0, .5); for (const sx of [-1, 1]) for (let q = 0; q < 3; q++) mesh(md, CONE, q % 2 ? gold : metal, HG, sx * (.08 + q * .05), .06 + q * .04, 0, .03, .22 - q * .03, .012, 0, 0, sx * (1 + q * .22)); }
+      if (!st) mesh(md, TOR, gold, HG, 0, -.06, 0, .07, .07, .1, Math.PI / 2); return true; }
+    case 'bow': { const R = .45 * (1 + th * .04), A = Math.PI * .9, B = new THREE.Group(); B.rotation.set(0, Math.PI / 2, Math.PI / 2 + .15); B.position.set(0, 0, .05); W.add(B);
+      const bw = new THREE.Mesh(new THREE.TorusGeometry(R, .025 + th * .004, 5, 16, A), th >= 2 ? bl : leather); md.geos.push(bw.geometry); B.add(bw);
+      const at = (t: number, r = R) => [Math.cos(t) * r, Math.sin(t) * r], [ax, ay] = at(0), [bx, by] = at(A), sl = Math.hypot(bx - ax, by - ay);
+      mesh(md, BOX, gem, B, (ax + bx) / 2, (ay + by) / 2, 0, sl, .006, .006, 0, 0, Math.atan2(by - ay, bx - ax));
+      const [gx, gy] = at(A / 2); mesh(md, CYL, leather, B, gx, gy, 0, .036, .16, .036, 0, 0, A / 2); if (th >= 1) mesh(md, SPH0, gem, B, gx * 1.08, gy * 1.08, 0, .03, .03, .03);
+      for (const t of [0, A]) { const [x, y] = at(t), tang = t + Math.PI / 2, out = t === 0 ? -1 : 1;
+        if (th >= 1) mesh(md, CONE, th === 3 ? dark : gold, B, x, y, 0, .025, .12 + th * .03, .025, 0, 0, tang + (t === 0 ? Math.PI : 0) + out * .3);
+        if (th === 3) { const [x2, y2] = at(t + (t ? -.5 : .5), R * 1.08); mesh(md, CONE, dark, B, x2, y2, 0, .02, .12, .02, 0, 0, t + (t ? .3 : -.3)); }
+        if (th === 4) for (let q = 0; q < 3; q++) { const [x2, y2] = at(t + (t ? -.25 - q * .12 : .25 + q * .12), R * 1.06); mesh(md, CONE, q % 2 ? gold : metal, B, x2, y2, 0, .025, .2 - q * .03, .01, 0, 0, t + (t ? -1.2 : 1.2) - Math.PI / 2 + (t ? 0 : Math.PI)); } }
+      if (th === 4) mesh(md, TOR, gem, B, gx * 1.12, gy * 1.12, 0, .07, .07, .07); return true; }
+    case 'crossbow': { W.rotation.x = Math.PI / 2; mesh(md, BOX, leather, W, 0, .25, 0, .06, .6, .08); mesh(md, BOX, metal, W, 0, .5, .02, .02, .5, .02); const wl = .32 + th * .03;
+      for (const sx of [-1, 1]) { mesh(md, BOX, th >= 2 ? bl : metal, W, sx * wl / 2, .52, 0, wl, .035, .04, 0, 0, sx * -.18); if (th >= 1) mesh(md, CONE, th === 3 ? dark : gold, W, sx * wl, .48, 0, .025, .1, .025, 0, 0, sx * 2.3); if (th === 4) mesh(md, CONE, metal, W, sx * wl * .7, .58, 0, .03, .2, .012, 0, 0, sx * -1.2); }
+      mesh(md, BOX, gem, W, 0, .46, .03, wl * 2, .005, .005); if (th >= 2) mesh(md, OCT, gem, W, 0, .62, 0, .03, .07, .03); if (th === 3) mesh(md, SPH0, lam(md, '#d8d0b8'), W, 0, .55, .05, .04, .04, .03); return true; }
+  }
+  return false;
+}
 function heroWeapon(md: Mdl, look: Look, cls: string, W: THREE.Group) {
   const robe = cls === 'arcane_wizard' || cls === 'shadow_summoner' || !!look.robe;
   const wk = look.weapon, wd = wk ? ITEMS[wk] : null, wt = wd?.wtype ?? (cls === 'mystic_archer' ? 'bow' : robe ? 'staff' : 'sword');
   const bladeC = wd?.blade ?? '#cfd8e3', glowW = (wd?.lvl ?? 0) >= 26 || wt === 'staff' || wt === 'scepter';
   const bm = glowW ? lam(md, bladeC, true) : lam(md, bladeC), dark = lam(md, '#3a2a1e'), gold = lam(md, '#c9a44c');
   if (wk && artWeapon(md, W, wk)) { /* arma com modelo próprio, feito a partir da arte */ }
+  else if (weaponV2(md, W, wt, wd?.lvl ?? 1, bladeC)) { /* 0.65: forma própria por tipo e nível */ }
   else if (wt === 'staff' || wt === 'scepter') staffModel(md, W, wt, bladeC, wt === 'staff' ? '#2a2430' : '#6a5030');
   else if (wt === 'sword' || wt === 'gsword') { const L = wt === 'gsword' ? 1.15 : .78, Wd = wt === 'gsword' ? .1 : .065; W.rotation.x = Math.PI / 2; mesh(md, BOX, dark, W, 0, .06, 0, .045, .2, .045); mesh(md, BOX, gold, W, 0, .17, 0, .24, .045, .07); mesh(md, BOX, bm, W, 0, .2 + L / 2, 0, Wd, L, .025); }
   else if (wt === 'axe') { W.rotation.x = Math.PI / 2; mesh(md, BOX, dark, W, 0, .3, 0, .05, .85, .05); mesh(md, BOX, bm, W, .12, .62, 0, .22, .26, .04); }
@@ -841,8 +904,20 @@ function dropModel(md: Mdl, d: (typeof ITEMS)[string]): boolean {
       for (const sx of [-1, 1]) { mesh(md, RCYL, mt, G, sx * .13, .02, 0, .08, .3, .09); mesh(md, RSPH, mt, G, sx * .13, -.12, .07, .09, .07, .16); mesh(md, RSPH0, tr, G, sx * .13, -.12, .2, .06, .05, .05); mesh(md, TOR, tr, G, sx * .13, .17, 0, .09, .09, .12, Math.PI / 2); mesh(md, RBOX, gem(set?.trim ?? '#ffd76a'), G, sx * .13, .0, .09, .05, .04, .02); }
       break; }
     case 'wings': { const tmp = newMdl(); addWings(tmp, d.key); for (const w of tmp.wings) w.scale.setScalar(.45); const r = tmp.body.children[0]; if (r) { r.position.set(0, 0, 0); G.add(r); } md.mats.push(...tmp.mats); md.geos.push(...tmp.geos); break; }
-    case 'ring': mesh(md, TOR, lam(md, '#e0b44a'), G, 0, 0, 0, .2, .2, .2, Math.PI / 2 - .4); mesh(md, SPH, gem(d.blade ?? '#7fe3ff'), G, 0, .2, 0, .08, .08, .08); break;
-    case 'amulet': mesh(md, TOR, lam(md, '#e0b44a'), G, 0, .15, 0, .22, .22, .4); mesh(md, SPH, gem(d.blade ?? '#ff6a8a'), G, 0, -.1, 0, .11, .13, .07); break;
+    case 'ring': case 'amulet': { // 0.65: anéis e amuletos com forma por faixa de nível: simples, cravejado, cristal, sombrio e celestial
+      const { th } = weaponTheme(d.lvl ?? 1), gc = d.blade ?? '#7fe3ff', band = shiny(md, th === 3 ? '#4a3a44' : th === 4 ? '#f4f0e6' : th >= 1 ? '#e0b44a' : '#b8a06a', .05), gm = gem(gc), au = shiny(md, th === 3 ? '#a02a3a' : '#ffd76a', .1), Rg = new THREE.Group(); G.add(Rg);
+      if (d.kind === 'ring') { Rg.rotation.set(.25, 0, 0); mesh(md, TOR, band, Rg, 0, 0, 0, .2, .2, th >= 1 ? .3 : .22); if (th >= 1) mesh(md, TOR, au, Rg, 0, 0, .02, .205, .205, .1); const top = .22;
+        if (th <= 1) { mesh(md, CYL, au, Rg, 0, top - .02, 0, .05, .04, .05); mesh(md, OCT, gm, Rg, 0, top + .04, 0, .06 + th * .015, .07 + th * .02, .06 + th * .015); for (let q = 0; q < 4; q++) { const a = q / 4 * Math.PI * 2 + .78; mesh(md, CONE, au, Rg, Math.cos(a) * .05, top + .03, Math.sin(a) * .05, .012, .06, .012, Math.sin(a) * .5, 0, -Math.cos(a) * .5); } }
+        else if (th === 2) { for (let q = 0; q < 3; q++) mesh(md, OCT, gm, Rg, (q - 1) * .05, top + .04 + (q === 1 ? .04 : 0), 0, .035, .09 + (q === 1 ? .04 : 0), .035, 0, 0, (q - 1) * -.4); }
+        else if (th === 3) { mesh(md, SPH0, shiny(md, '#d8d0b8'), Rg, 0, top + .03, 0, .06, .06, .055); for (const sx of [-1, 1]) { mesh(md, CONE, band, Rg, sx * .06, top + .07, 0, .015, .08, .015, 0, 0, sx * -.7); mesh(md, SPH0, gm, Rg, sx * .022, top + .035, .05, .012, .012, .008); } }
+        else { mesh(md, SPH, gm, Rg, 0, top + .05, 0, .06, .06, .06); mesh(md, TOR, au, Rg, 0, top + .05, 0, .09, .09, .06, Math.PI / 2); for (const sx of [-1, 1]) for (let q = 0; q < 3; q++) mesh(md, CONE, q % 2 ? au : shiny(md, '#ffffff'), Rg, sx * (.06 + q * .035), top + .02 + q * .025, 0, .02, .12 - q * .02, .008, 0, 0, sx * (1 + q * .25)); } }
+      else { mesh(md, TOR, au, Rg, 0, .2, 0, .2, .2, .25); for (let q = 0; q < 8; q++) { const a = Math.PI * (.15 + q * .1); mesh(md, SPH0, au, Rg, Math.cos(a) * .2, .2 + Math.sin(a) * .2 - .4 * (Math.sin(a) < 0 ? 1 : 0), 0, .012, .012, .012); } const py = -.08;
+        if (th === 0) { mesh(md, CYL, band, Rg, 0, py, 0, .1, .025, .1, Math.PI / 2); mesh(md, SPH0, gm, Rg, 0, py, .02, .05, .05, .03); }
+        else if (th === 1) { mesh(md, CYL, band, Rg, 0, py, 0, .12, .03, .12, Math.PI / 2); for (let q = 0; q < 8; q++) { const a = q / 8 * Math.PI * 2; mesh(md, CONE, au, Rg, Math.cos(a) * .13, py + Math.sin(a) * .13, 0, .015, .05, .01, 0, 0, a - Math.PI / 2); } mesh(md, OCT, gm, Rg, 0, py, .025, .055, .07, .03); }
+        else if (th === 2) { mesh(md, OCT, gm, Rg, 0, py - .03, 0, .07, .16, .05); for (const sx of [-1, 1]) mesh(md, OCT, gem(shade(gc, 30)), Rg, sx * .07, py, 0, .03, .08, .025, 0, 0, sx * .5); mesh(md, CYL, au, Rg, 0, py + .1, 0, .03, .03, .03); }
+        else if (th === 3) { mesh(md, SPH0, shiny(md, '#d8d0b8'), Rg, 0, py, 0, .09, .09, .07); for (const sx of [-1, 1]) { mesh(md, CONE, band, Rg, sx * .09, py + .08, 0, .02, .12, .02, 0, 0, sx * -.6); mesh(md, SPH0, gm, Rg, sx * .035, py + .01, .07, .02, .02, .01); } mesh(md, BOX, shiny(md, '#1a141c'), Rg, 0, py - .05, .065, .05, .015, .01); }
+        else { mesh(md, SPH, gm, Rg, 0, py, 0, .06, .06, .06); for (let q = 0; q < 10; q++) { const a = q / 10 * Math.PI * 2; mesh(md, CONE, au, Rg, Math.cos(a) * .1, py + Math.sin(a) * .1, 0, .018, .08, .008, 0, 0, a - Math.PI / 2); } for (const sx of [-1, 1]) for (let q = 0; q < 3; q++) mesh(md, CONE, q % 2 ? au : shiny(md, '#ffffff'), Rg, sx * (.14 + q * .04), py + .03 + q * .03, 0, .025, .16 - q * .03, .01, 0, 0, sx * (1.1 + q * .22)); } }
+      break; }
     case 'potion': { // frasco de vidro com líquido brilhando, rolha e reflexo; os maiores são mais altos e têm aro dourado
       const c = d.mana ? '#3a7aff' : '#ff2a3a', tier = d.key.endsWith('3') ? 3 : d.key.endsWith('2') ? 2 : 1, h = .9 + tier * .12;
       mesh(md, RSPH, shiny(md, c, .55), G, 0, -.06, 0, .17, .17 * h, .17); mesh(md, RSPH, shiny(md, '#e8f4ff', 0, .32), G, 0, -.05, 0, .21, .21 * h, .21);
@@ -866,7 +941,13 @@ function dropModel(md: Mdl, d: (typeof ITEMS)[string]): boolean {
     case 'box': { const c = d.blade ?? '#c9a44c'; // baú com faixas, cadeado com pedra e tampa curva
       mesh(md, RBOX, lam(md, '#6a4222'), G, 0, -.05, 0, .5, .3, .34); mesh(md, HALF, lam(md, '#7a4e2a'), G, 0, .1, 0, .25, .14, .17, 0, 0, Math.PI / 2 * 0);
       for (const x of [-.17, .17]) { mesh(md, BOX, shiny(md, c, .15), G, x, -.05, 0, .05, .32, .36); mesh(md, TOR, shiny(md, c, .15), G, x, .1, 0, .17, .17, .2, 0, Math.PI / 2); }
-      mesh(md, RBOX, shiny(md, '#ffd76a', .2), G, 0, .03, .18, .1, .12, .04); mesh(md, OCT, shiny(md, c, .7), G, 0, .03, .205, .03, .045, .02); break; }
+      mesh(md, RBOX, shiny(md, '#ffd76a', .2), G, 0, .03, .18, .1, .12, .04); mesh(md, OCT, shiny(md, c, .7), G, 0, .03, .205, .03, .045, .02);
+      { const t = ['box_bronze', 'box_prata', 'box_ouro', 'box_rei', 'box_mitico'].indexOf(d.key); // 0.65: cada baú com forma própria
+        if (t >= 1) for (const x of [-.25, .25]) for (const z of [-.17, .17]) mesh(md, SPH0, shiny(md, c, .2), G, x, -.18, z, .03, .03, .03);
+        if (t >= 2) for (const x of [-.25, .25]) mesh(md, RBOX, shiny(md, c, .2), G, x, .02, 0, .02, .14, .36);
+        if (t === 3) { mesh(md, CYL, shiny(md, '#ffd76a', .3), G, 0, .27, 0, .1, .05, .1); for (let q = 0; q < 5; q++) { const a = q / 5 * Math.PI * 2; mesh(md, CONE, shiny(md, '#ffd76a', .3), G, Math.cos(a) * .08, .33, Math.sin(a) * .08, .02, .07, .02); mesh(md, SPH0, gem(q % 2 ? '#ff4a5a' : '#4ab0ff'), G, Math.cos(a) * .1, .27, Math.sin(a) * .1, .015, .015, .015); } }
+        if (t === 4) { for (let q = 0; q < 3; q++) mesh(md, OCT, gem(c), G, (q - 1) * .16, .36 + (q === 1 ? .06 : 0), 0, .04, .08, .04); for (const x of [-.12, .12]) mesh(md, BOX, gem(c), G, x, -.05, .172, .04, .2, .005); mesh(md, TOR, gem(c), G, 0, .02, 0, .32, .32, .1, Math.PI / 2); } }
+      break; }
     default: md.body.remove(G); md.spin = false; return false;
   }
   return true;
@@ -1420,17 +1501,17 @@ function puppetGearRest(md: Mdl, p: MD.Puppet, look: Look, bn: (n: string) => TH
         mesh(md, RSPH, bm, fg, 0, -.06, .06, .125, .095, .18); mesh(md, RSPH, bm, fg, 0, -.078, .19, .105, .072, .1); mesh(md, RBOX, so, fg, 0, -.128, .09, .22, .035, .38); mesh(md, RBOX, bt, fg, 0, -.015, .1, .14, .025, .035, .4); } } }
 }
 // ---------- ícones do inventário renderizados dos modelos 3D (0.58) ----------
-const ICON_KINDS = new Set(['helm', 'armor', 'pants', 'boots', 'wings', 'potion', 'jewel', 'box', 'pack', 'material', 'ring', 'amulet', 'pet']);
+const ICON_KINDS = new Set(['weapon', 'helm', 'armor', 'pants', 'boots', 'wings', 'potion', 'jewel', 'box', 'pack', 'material', 'ring', 'amulet', 'pet']); // 0.65: armas também
 let iconQ: string[] = [], iconRT: THREE.WebGLRenderTarget | null = null, iconScene: THREE.Scene | null = null, iconCam: THREE.PerspectiveCamera | null = null, iconsReady: (() => void) | null = null;
 export function onIconsReady(cb: () => void) { iconsReady = cb; }
 const ICON_S = 128, iconBuf = new Uint8Array(ICON_S * ICON_S * 4), B3 = new THREE.Box3(), V3 = new THREE.Vector3();
 function iconTick() {
-  if (!R || !iconQ.length) return; const t0 = performance.now();
+  if (!R || (!iconQ.length && !portQ.length)) return; const t0 = performance.now();
   if (!iconScene) { iconScene = new THREE.Scene(); iconScene.add(new THREE.HemisphereLight('#fff6e8', '#3a3048', 2.2)); const dl = new THREE.DirectionalLight('#ffffff', 2.4); dl.position.set(2, 4, 3); iconScene.add(dl); iconCam = new THREE.PerspectiveCamera(28, 1, .05, 50); iconRT = new THREE.WebGLRenderTarget(ICON_S, ICON_S); }
   const prevC = new THREE.Color(); R.getClearColor(prevC); const prevA = R.getClearAlpha(), prevRound = roundOn;
   while (iconQ.length && performance.now() - t0 < 6) { const key = iconQ.shift()!, d = ITEMS[key]; if (!d) continue; roundOn = true; let md = newMdl(), pet = false; let ok = false; try { if (d.kind === 'pet') { disposeMdl(md); md = MOUNTS.has(key) ? mountModel(key) : petModel(key); md.g.position.y = 0; pet = true; ok = true; } else ok = dropModel(md, d); } catch { ok = false; } roundOn = prevRound; // 0.60: pets e montarias também ganham ícone do modelo 3D
     if (!ok) { disposeMdl(md); continue; }
-    md.shadow.visible = false; md.g.rotation.set(pet ? .2 : .35, pet ? .75 : -.7, 0); iconScene!.add(md.g); md.g.updateMatrixWorld(true); B3.setFromObject(pet && key === 'pet_dragon' && md.head ? md.head : md.g); if (pet && key === 'pet_dragon') B3.expandByScalar(.15); const c = B3.getCenter(V3.set(0, 0, 0)).clone(), sz = B3.getSize(V3).length();
+    md.shadow.visible = false; if (d.kind === 'weapon') md.g.rotation.set(.25, .35, .75 + Math.PI); else md.g.rotation.set(pet ? .2 : .35, pet ? .75 : -.7, 0); iconScene!.add(md.g); md.g.updateMatrixWorld(true); B3.setFromObject(pet && key === 'pet_dragon' && md.head ? md.head : md.g); if (pet && key === 'pet_dragon') B3.expandByScalar(.15); const c = B3.getCenter(V3.set(0, 0, 0)).clone(), sz = B3.getSize(V3).length();
     iconCam!.position.set(c.x, c.y + sz * .15, c.z + sz * 2.05); iconCam!.lookAt(c);
     R.setRenderTarget(iconRT); R.setClearColor(0x000000, 0); R.clear(); R.render(iconScene!, iconCam!); R.readRenderTargetPixels(iconRT!, 0, 0, ICON_S, ICON_S, iconBuf); R.setRenderTarget(null);
     const cvs = document.createElement('canvas'); cvs.width = cvs.height = ICON_S; const g = cvs.getContext('2d')!, im = g.createImageData(ICON_S, ICON_S);
@@ -1438,8 +1519,19 @@ function iconTick() {
       for (let k = 0; k < 3; k++) { const v = a ? iconBuf[si + k] / a : 0; im.data[di + k] = Math.min(255, Math.round(Math.pow(Math.min(1, v), 1 / 2.2) * 255 * 1.05)); } im.data[di + 3] = a; }
     g.putImageData(im, 0, 0);
     setIconArt(key, cvs); iconScene!.remove(md.g); disposeMdl(md); }
-  R.setClearColor(prevC, prevA); if (!iconQ.length && iconsReady) iconsReady();
+  let portDone = false; // 0.65: retratos 3D do personagem vestindo um set, para a loja de sets
+  while (portQ.length && MD.modelsReady() && performance.now() - t0 < 14) { const { key, look } = portQ.shift()!; try { const md = build({ id: -2, k: 'p', info: {}, x: 0, y: 0, hp: 1, dir: 0, moving: false, anim: 0, atkUntil: 0 }, look);
+      if (md.pup) { md.pup.mixer.setTime(0); MD.play(md.pup, 'Idle', { fade: 0 }); md.pup.mixer.update(.8); } md.shadow.visible = false; md.g.rotation.set(0, -.45, 0); iconScene!.add(md.g); md.g.updateMatrixWorld(true);
+      B3.setFromObject(md.g); const c = B3.getCenter(V3.set(0, 0, 0)).clone(), h = B3.max.y - B3.min.y; iconCam!.position.set(c.x, c.y + h * .06, c.z + h * 2.35); iconCam!.lookAt(c.x, c.y, c.z);
+      if (!portRT) portRT = new THREE.WebGLRenderTarget(PORT_S, PORT_S); R.setRenderTarget(portRT); R.setClearColor(0x000000, 0); R.clear(); R.render(iconScene!, iconCam!); R.readRenderTargetPixels(portRT, 0, 0, PORT_S, PORT_S, portBuf); R.setRenderTarget(null);
+      const cvs = document.createElement('canvas'); cvs.width = cvs.height = PORT_S; const g = cvs.getContext('2d')!, im = g.createImageData(PORT_S, PORT_S);
+      for (let y = 0; y < PORT_S; y++) for (let x = 0; x < PORT_S; x++) { const si = ((PORT_S - 1 - y) * PORT_S + x) * 4, di = (y * PORT_S + x) * 4, a = portBuf[si + 3]; for (let k = 0; k < 3; k++) { const v = a ? portBuf[si + k] / a : 0; im.data[di + k] = Math.min(255, Math.round(Math.pow(Math.min(1, v), 1 / 2.2) * 255 * 1.05)); } im.data[di + 3] = a; }
+      g.putImageData(im, 0, 0); portraits.set(key, cvs); iconScene!.remove(md.g); disposeMdl(md); portDone = true; } catch { portraits.set(key, document.createElement('canvas')); } }
+  R.setClearColor(prevC, prevA); if ((!iconQ.length || portDone) && iconsReady && (portDone || !portQ.length)) iconsReady();
 }
+const PORT_S = 192, portBuf = new Uint8Array(PORT_S * PORT_S * 4), portQ: { key: string; look: Look }[] = [], portraits = new Map<string, HTMLCanvasElement>(); let portRT: THREE.WebGLRenderTarget | null = null;
+/** Retrato 3D (cacheado) do personagem com o visual dado; devolve null enquanto não ficou pronto (o aviso de ícones prontos redesenha a loja). */
+export function portrait(key: string, look: Look): HTMLCanvasElement | null { const c = portraits.get(key); if (c) return c.width ? c : null; if (!portQ.some(q => q.key === key)) portQ.push({ key, look }); return null; }
 // ---------- montarias (0.58): Fenrir e dragão chinês com o jogador montado ----------
 const MOUNTS = new Set(['pet_fenrir', 'pet_dragon']);
 /** 0.64: alma das montarias. Olhos que piscam, cabeça que olha em volta, respiração, bigodes e juba no vento, brasas nas narinas,
@@ -1762,7 +1854,7 @@ function rebuildNpcs() {
 export function render(ts: number, youPos: { x: number; y: number } | null) {
   if (!R) return;
   const f = Math.floor(ts / 260) % 4; for (const w of waterMats) if (w.m.map !== w.frames[f]) w.m.map = w.frames[f];
-  if (iconQ.length) iconTick();
+  if (iconQ.length || portQ.length) iconTick();
   if (lavaTex) lavaTex.offset.set(ts / 90000, Math.sin(ts / 7000) * .015 + ts / 140000);
   if (cloudTex) cloudTex.offset.set(ts / 160000, ts / 230000); if (cloudPuffs) cloudPuffs.position.set(Math.sin(ts / 9000) * .3, Math.sin(ts / 3000) * .04, Math.cos(ts / 11000) * .2);
   for (const p of portalFx) { p.disc.rotation.z = ts / 900; p.ring.rotation.z = -ts / 420; if (p.ring2) p.ring2.rotation.z = ts / 260; (p.disc.material as THREE.MeshBasicMaterial).opacity = .75 + Math.sin(ts / 300) * .2; }

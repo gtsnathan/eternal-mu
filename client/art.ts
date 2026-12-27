@@ -688,7 +688,7 @@ function fitArt(im: HTMLImageElement | Cv, n: number): Cv {
 /** Ícone renderizado do modelo 3D (0.58): troca o desenho de pixel do item por uma imagem do modelo, com versões 2× e 3× nítidas. */
 export const iconArtVer = { n: 0 };
 export function setIconArt(key: string, big: Cv) {
-  const c = fitArt(big, 28); noHd.delete(c); hdCache.set(c, fitArt(big, 56)); hd3Cache.set(c, fitArt(big, 84)); iconCache.set(key, c); iconArtVer.n++;
+  const c = fitArt(big, 28); noHd.delete(c); hdCache.set(c, fitArt(big, 56)); hd3Cache.set(c, fitArt(big, 84)); iconCache.set(key, c); iconCache.set(key + '|art', c); iconArtVer.n++; // 0.65: o ícone 3D também vale para armas com arte pintada
 }
 export function icon(key: string | null): Cv {
   const wa = key ? weaponArt(key) : null, k = (key ?? 'gold') + (wa ? '|art' : ''); let c = iconCache.get(k); if (c) return c;

@@ -1,7 +1,7 @@
 import { ACHIEVEMENTS, ACH_CATS, type AchState } from '../shared/achievements';
 import { arenaAt, nextArena } from '../shared/events';
 import { ARENAS, arenaFor } from '../shared/world';
-import { MOUNT_POWER, jewelChance, skillReach, selfArea, ARENA_TICKET_PRICE, PET_RECIPES, petText, GUILD_LVL, GUILD_GOLD, GUILD_MAX, GUILD_COLORS, GUILD_RANKS, GUILD_XP, GUILD_XP_MAX, fmtRes, MR_RESETS, MR_GOLD, MR_POINTS, WTYPE_NAME, MASTER_NODES, MASTER_NODE_MAX, JEWEL_PACKS, WING_RECIPES, EXC_TEXT, glowTier, JEWELS, canWield, CLASSES, classOf, CONFIG, fullSetOf, setCounts, SETS, SET_PIECES, HAIR_COLORS, HAIR_STYLES, ItemInst, ITEMS, itemStat, MOBS, RARITY, sellPrice, SHOPS, SLOTS, SLOT_NAMES } from '../shared/data';
+import { isStack, MOUNT_POWER, jewelChance, skillReach, selfArea, ARENA_TICKET_PRICE, PET_RECIPES, petText, GUILD_LVL, GUILD_GOLD, GUILD_MAX, GUILD_COLORS, GUILD_RANKS, GUILD_XP, GUILD_XP_MAX, fmtRes, MR_RESETS, MR_GOLD, MR_POINTS, WTYPE_NAME, MASTER_NODES, MASTER_NODE_MAX, JEWEL_PACKS, WING_RECIPES, EXC_TEXT, glowTier, JEWELS, canWield, CLASSES, classOf, CONFIG, fullSetOf, setCounts, SETS, SET_PIECES, HAIR_COLORS, HAIR_STYLES, ItemInst, ITEMS, itemStat, MOBS, RARITY, sellPrice, SHOPS, SLOTS, SLOT_NAMES } from '../shared/data';
 import { VERSION } from '../shared/version';
 import * as R3 from './r3d';
 import { sfx, step as stepSound, setScene, setAudio } from './sfx';
@@ -9,7 +9,7 @@ import { skillIconEl } from './skillart';
 import { mapArt, classArt, onArts } from './arts';
 import { quests } from '../shared/quests';
 import { travelList, trapUp, findPath, getMap, GameMap, Npc, step, T } from '../shared/world';
-import { goldSprites, pressSprite, chestSprite, WING_ROOT, wingSprites, gfx, hdCtx, hdOf, noHd, tintFrame, archSprite, crystalSprite, cv, Cv, edge, FRAME_H, FRAME_W, glowSprite, heroSprites, icon, skillIcon, tilePrio, Look, lookFromGear, mobSize, mobSprites, objSprite, tile , petSprites } from './art';
+import { hd3Of, goldSprites, pressSprite, chestSprite, WING_ROOT, wingSprites, gfx, hdCtx, hdOf, noHd, tintFrame, archSprite, crystalSprite, cv, Cv, edge, FRAME_H, FRAME_W, glowSprite, heroSprites, icon, skillIcon, tilePrio, Look, lookFromGear, mobSize, mobSprites, objSprite, tile , petSprites } from './art';
 
 const $ = <E extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as E;
 const root = $('#root');
@@ -455,7 +455,7 @@ function updateBoss(a: Ent) {
   bar.querySelector<HTMLElement>('i')!.style.width = `${best.hp ?? 100}%`;
 }
 function renderShop() {
-  if (!shop || !me) return; const sk = `${you}|${shop.id}|${me.level}|${me.gold}|${JSON.stringify(items)}|${JSON.stringify(chest)}`; if (sk === shopKey) return; shopKey = sk; $('#shopt').textContent = shop.name; const L = $('#shopl'), npc = shop; L.replaceChildren();
+  if (!shop || !me) return; const sk = `${you}|${shop.id}|${me.level}|${me.gold}|${JSON.stringify(items)}|${JSON.stringify(chest)}`; if (sk === shopKey) return; shopKey = sk; $('#shopt').textContent = shop.name; const L = $('#shopl'), npc = shop; L.replaceChildren(); $('#w-shop').classList.remove('wide');
   if (npc.shop === 'reset') {
     const info = document.createElement('div'); info.className = 'info'; info.textContent = `O Reset volta o personagem ao nível 1 e zera os atributos, mas concede pontos extras permanentes a cada Reset. Itens, moedas e Master Level continuam. Depois do primeiro Reset, ao chegar no nível máximo a XP passa a subir o Master Level.`; const st = document.createElement('div'); st.className = 'stat'; st.innerHTML = `<span>Resets: ${me.resets}${me.mr ? ` · Master Resets: ${me.mr}` : ''}</span><span>Nível atual: ${me.level}</span>`; const b = document.createElement('button'); b.className = 'main'; b.style.width = '100%'; b.textContent = 'Fazer Reset'; b.onclick = () => { if (confirm('Fazer Reset agora? Seu personagem volta ao nível 1.')) send({ t: 'rs' }); };
     const mi = document.createElement('div'); mi.className = 'info'; mi.style.marginTop = '14px'; const mcost = MR_GOLD * ((me.mr ?? 0) + 1); mi.innerHTML = `<b style="color:var(--gold)">Master Reset</b><br>Com <b>${MR_RESETS} Resets</b> e no nível de Reset, você zera os Resets, volta ao nível 1 e ganha <b>${MR_POINTS.toLocaleString('pt-BR')} pontos permanentes</b> por Master Reset (somados em todos os Resets seguintes). Master Level, itens e moedas restantes continuam. Custo: ${mcost.toLocaleString('pt-BR')} moedas.`; const mb = document.createElement('button'); mb.className = 'main'; mb.style.width = '100%'; mb.textContent = me.resets >= MR_RESETS ? `Fazer Master Reset ${(me.mr ?? 0) + 1}` : `Master Reset (faltam ${MR_RESETS - me.resets} Resets)`; mb.disabled = me.resets < MR_RESETS; mb.onclick = () => { if (confirm('Fazer Master Reset agora? Seus Resets voltam a 0 e o personagem volta ao nível 1.')) send({ t: 'mrs' }); }; L.append(info, st, b, mi, mb); return;
@@ -475,11 +475,14 @@ function renderShop() {
     for (const q of list) { const r = document.createElement('div'); r.className = 'shopitem'; const t = document.createElement('div'); t.innerHTML = `<b>${esc(q.name)}</b>${q.boss ? ' <span style="color:#ff9d3c">★ Chefe</span>' : ''}<br><small>${esc(q.map)} · nível ${q.lvl}+ · ${rw(q)}</small>`; t.style.flex = '1'; const b = document.createElement('button'); b.textContent = 'Aceitar'; b.onclick = () => send({ t: 'qa', npc: npc.id, id: q.id }); r.append(t, b); L.append(r); }
     return;
   }
-  if (npc.shop === 'press') {
-    const count = (k: string) => items.filter(i => i.key === k && !i.equip).reduce((a, i) => a + i.qty, 0);
-    for (const k of Object.keys(JEWEL_PACKS)) { const pk = JEWEL_PACKS[k], n = count(k), r = document.createElement('div'); r.className = 'shopitem'; const c = cv(56, 56); c.getContext('2d')!.drawImage(hdOf(icon(k)), 0, 0); const s = document.createElement('span'); s.textContent = `${ITEMS[k].name}: ${n}/10`; const b = document.createElement('button'); b.textContent = 'Juntar 10'; b.disabled = n < 10; b.onclick = () => send({ t: 'pj', key: k }); r.append(c, s, b); L.appendChild(r);
-      for (const it of items.filter(i => i.key === pk && !i.equip)) { const r2 = document.createElement('div'); r2.className = 'shopitem'; const c2 = cv(56, 56); c2.getContext('2d')!.drawImage(hdOf(icon(pk)), 0, 0); const s2 = document.createElement('span'); s2.textContent = ITEMS[pk].name; const b2 = document.createElement('button'); b2.textContent = 'Desmontar'; b2.onclick = () => send({ t: 'uj', slot: it.slot }); r2.append(c2, s2, b2); L.appendChild(r2); } }
-    return;
+  if (npc.shop === 'press') { // 0.65: Prensa de Joias em cartões: juntar 10 joias num pacote, ou desmontar um pacote
+    $('#w-shop').classList.add('wide'); const count = (k: string) => items.filter(i => i.key === k && !i.equip).reduce((a, i) => a + i.qty, 0), g = document.createElement('div'); g.className = 'sgrid';
+    const pc = (k: string, sub: string, label: string, ok: boolean, why: string, act: () => void) => { const c = document.createElement('div'); c.className = 'scard' + (ok ? '' : ' locked'); c.style.setProperty('--rc', ITEMS[k].blade ?? '#8fd0ff'); const ic = cv(84, 84); ic.getContext('2d')!.drawImage(hd3Of(icon(k)), 0, 0); ic.className = 'sic';
+      const nm = document.createElement('b'); nm.className = 'snm'; nm.textContent = ITEMS[k].name; const st = document.createElement('div'); st.className = 'sst'; st.textContent = sub; const w = document.createElement('div'); w.className = 'swhy'; w.textContent = ok ? '' : why;
+      const row = document.createElement('div'); row.className = 'sbtn'; const bt = document.createElement('button'); bt.className = 'main'; bt.textContent = label; bt.disabled = !ok; bt.onclick = act; row.append(bt); c.append(ic, nm, st, w, row); return c; };
+    for (const k of Object.keys(JEWEL_PACKS)) { const pk = JEWEL_PACKS[k], n = count(k); g.append(pc(k, `Você tem ${n}/10 · vira ${ITEMS[pk].name}`, 'Juntar 10', n >= 10, `Faltam ${10 - n}`, () => send({ t: 'pj', key: k })));
+      for (const it of items.filter(i => i.key === pk && !i.equip)) g.append(pc(pk, 'Volta a ser 10 joias', 'Desmontar', true, '', () => send({ t: 'uj', slot: it.slot }))); }
+    L.append(g); return;
   }
   if (npc.shop === 'chest') {
     const section = (title: string, cap: string, list: ItemInst[], act: (i: ItemInst) => void, base: number) => { const h = document.createElement('h4'); h.className = 'shoph'; h.textContent = `${title} (${list.length}/${CONFIG.invSize}) ${cap}`; const gr = document.createElement('div'); gr.className = 'grid'; for (let n = 0; n < CONFIG.invSize; n++) { const it = list.find(x => x.slot === base + n); gr.appendChild(makeCell(it, () => { if (it) act(it); })); } L.append(h, gr); };
@@ -505,23 +508,66 @@ function renderShop() {
     f.onsubmit = e => { e.preventDefault(); const d = new FormData(f); send({ t: 'gc', name: d.get('n'), tag: d.get('t'), color: +(d.get('c') ?? 0) }); };
     L.append(info, f); return;
   }
-  if (npc.shop === 'wings') {
-    const count = (k: string) => items.filter(i => i.key === k && !i.equip).reduce((a, i) => a + i.qty, 0), m0 = me;
-    WING_RECIPES.forEach((rc, t) => { const key = `wing_${myCls.key}_${t}`, d = ITEMS[key], box = document.createElement('div'); box.className = 'sethead'; const ic = cv(56, 56); ic.getContext('2d')!.drawImage(hdOf(icon(key)), 0, 0); ic.style.cssText = 'width:42px;height:42px'; const tx = document.createElement('div'); tx.style.flex = '1'; const need: [string, number, number][] = rc.mats.map(([k, q]) => [ITEMS[k].name, count(k), q]); const prev = t > 0 ? `wing_${myCls.key}_${t - 1}` : null; if (prev) need.unshift([ITEMS[prev].name, count(prev), 1]); const lines = need.map(([n, h, q]) => `<small style="color:${h >= q ? '#79e08a' : '#ff9b8e'}">${esc(n)}: ${h}/${q}</small>`).join(''); tx.innerHTML = `<b style="color:${d.blade}">${esc(d.name)}</b><small>Nível ${d.lvl} · ${rc.gold.toLocaleString('pt-BR')} moedas</small>${lines}`; const b = document.createElement('button'); b.textContent = 'Criar'; b.disabled = m0.level < d.lvl || m0.gold < rc.gold || need.some(([, h, q]) => h < q); b.onclick = () => send({ t: 'cw', tier: t }); box.append(ic, tx, b); L.appendChild(box); });
-    { const ph = document.createElement('h4'); ph.className = 'shoph'; ph.textContent = 'Pets · companheiros que seguem você, dão bônus e recolhem itens por perto'; L.appendChild(ph); }
-    for (const [key, rc] of Object.entries(PET_RECIPES)) { const d = ITEMS[key], box = document.createElement('div'); box.className = 'sethead'; const ic = cv(56, 56); ic.getContext('2d')!.drawImage(hdOf(icon(key)), 0, 0); ic.style.cssText = 'width:42px;height:42px'; const tx = document.createElement('div'); tx.style.flex = '1'; const lines = rc.mats.map(([k, q]) => { const h = count(k); return `<small style="color:${h >= q ? '#79e08a' : '#ff9b8e'}">${esc(ITEMS[k].name)}: ${h}/${q}</small>`; }).join(''); tx.innerHTML = `<b style="color:${d.blade}">${esc(d.name)}</b><small>Nível ${d.lvl} · ${rc.gold.toLocaleString('pt-BR')} moedas · ${petText(d.pet!)}</small>${lines}`; const b = document.createElement('button'); b.textContent = 'Criar'; b.disabled = !m0 || m0.level < d.lvl || m0.gold < rc.gold || rc.mats.some(([k, q]) => count(k) < q); b.onclick = () => send({ t: 'cp', key }); box.append(ic, tx, b); L.appendChild(box); }
-    const h = document.createElement('div'); h.className = 'info'; h.textContent = 'Pluma Gélida: Hrímara e Colossos de Granizo. Coração de Magma: Infernal Dominion. Escama Ancestral: Ignarok e mundos altos. Pena do Caos: monstros dos 8 mundos novos (chefes sempre soltam). Cristal do Vazio: mundos a partir do nível 210 (Necrópole em diante) e seus chefes.'; L.appendChild(h); return;
+  if (npc.shop === 'wings') { // 0.65: asas e pets em cartões de criação, com os materiais e o que falta
+    $('#w-shop').classList.add('wide'); const count = (k: string) => items.filter(i => i.key === k && !i.equip).reduce((a, i) => a + i.qty, 0), m0 = me;
+    const craft = (key: string, gold: number, need: [string, number][], extra: string, act: () => void) => { const d = ITEMS[key], c = document.createElement('div'); c.className = 'scard'; c.style.setProperty('--rc', d.blade ?? '#5b4e7c');
+      const ic = cv(84, 84); ic.getContext('2d')!.drawImage(hd3Of(icon(key)), 0, 0); ic.className = 'sic'; const nm = document.createElement('b'); nm.className = 'snm'; nm.textContent = d.name; nm.style.color = d.blade ?? '#f4efe2';
+      const st = document.createElement('div'); st.className = 'sst'; st.innerHTML = `Nível ${d.lvl}${extra ? `<br>${esc(extra)}` : ''}`; const mt = document.createElement('div'); mt.className = 'smats';
+      for (const [k, q] of need) { const h = count(k), r = document.createElement('div'); r.className = h >= q ? 'ok' : ''; const mi = cv(28, 28); mi.getContext('2d')!.drawImage(icon(k), 0, 0); r.append(mi, document.createTextNode(`${ITEMS[k].name} ${Math.min(h, q)}/${q}`)); mt.append(r); }
+      const pr = document.createElement('div'); pr.className = 'spr'; pr.innerHTML = `<i class="coin"></i>${gold.toLocaleString('pt-BR')}`; const lockLv = m0.level < d.lvl, poor = m0.gold < gold, miss = need.some(([k, q]) => count(k) < q); if (lockLv || poor || miss) c.classList.add('locked');
+      const why = document.createElement('div'); why.className = 'swhy'; why.textContent = lockLv ? `Precisa do nível ${d.lvl}` : miss ? 'Faltam materiais' : poor ? `Faltam ${(gold - m0.gold).toLocaleString('pt-BR')} moedas` : '';
+      const row = document.createElement('div'); row.className = 'sbtn'; const bt = document.createElement('button'); bt.className = 'main'; bt.textContent = 'Criar'; bt.disabled = lockLv || poor || miss; bt.onclick = act; row.append(bt); c.append(ic, nm, st, mt, pr, why, row); return c; };
+    const h1 = document.createElement('h4'); h1.className = 'shoph'; h1.textContent = 'Asas · cada nível pede a asa anterior'; const g1 = document.createElement('div'); g1.className = 'sgrid';
+    WING_RECIPES.forEach((rc, t) => { const key = `wing_${myCls.key}_${t}`, need: [string, number][] = [...(t > 0 ? [[`wing_${myCls.key}_${t - 1}`, 1] as [string, number]] : []), ...rc.mats]; g1.append(craft(key, rc.gold, need, '', () => send({ t: 'cw', tier: t }))); });
+    const h2 = document.createElement('h4'); h2.className = 'shoph'; h2.textContent = 'Pets · seguem você, dão bônus e recolhem itens por perto'; const g2 = document.createElement('div'); g2.className = 'sgrid';
+    for (const [key, rc] of Object.entries(PET_RECIPES)) g2.append(craft(key, rc.gold, rc.mats, petText(ITEMS[key].pet!) + (MOUNT_POWER[key] ? ` · Poder: ${MOUNT_POWER[key].name}` : ''), () => send({ t: 'cp', key })));
+    const h = document.createElement('div'); h.className = 'info'; h.style.marginTop = '10px'; h.textContent = 'Pluma Gélida: Hrímara e Colossos de Granizo. Coração de Magma: Infernal Dominion. Escama Ancestral: Ignarok e mundos altos. Pena do Caos: monstros dos 8 mundos novos (chefes sempre soltam). Cristal do Vazio: mundos a partir do nível 210 (Necrópole em diante) e seus chefes.';
+    L.append(h1, g1, h2, g2, h); return;
   }
-  let lastSet = '', lastW = '';
-  for (const k of SHOPS[npc.shop!].filter(x => (!ITEMS[x].set && ITEMS[x].kind !== 'wings' && ITEMS[x].kind !== 'weapon') || canWield(myCls, ITEMS[x]))) { const d = ITEMS[k];
-    if (d.set && d.set !== lastSet) { lastSet = d.set; const S = SETS[d.set], h = document.createElement('div'); h.className = 'sethead'; const full = Object.fromEntries(SET_PIECES.map(p => [p, `${S.key}_${p}`])), pv = cv(FRAME_W * 2, FRAME_H * 2); pv.getContext('2d')!.drawImage(hdOf(heroSprites(lookFromGear(myCls.name, HAIR_COLORS[myLook.hc], myLook.hs, { ...full, weapon: myCls.weapon }))[0][0]), 0, 0); const t = document.createElement('div'); t.innerHTML = `<b style="color:${S.trim}">Set ${esc(S.name)}</b><small>${CLASSES[S.cls!]?.name ?? ''} · Nível ${S.lvl} · 2 peças: +${S.bonus.def} defesa · 3: +${S.bonus.hp} vida · 4: +${Math.round(S.bonus.atk * 100)}% ataque${S.ward ? ' · cada peça: -25% do golpe dos monstros do nível 400' : ''}</small>`; h.append(pv, t); L.appendChild(h); }
-    if (d.kind === 'weapon' && d.wtype !== lastW) { lastW = d.wtype!; const h = document.createElement('h4'); h.className = 'shoph'; h.textContent = WTYPE_NAME[d.wtype!]; L.appendChild(h); }
-    const r = document.createElement('div'); r.className = 'shopitem'; const c = cv(56, 56); c.getContext('2d')!.drawImage(hdOf(icon(k)), 0, 0); c.style.imageRendering = 'pixelated'; const s = document.createElement('span'); { const cm = cmpItem({ key: k, rarity: 0 }); if (cm) { const a = document.createElement('b'); a.textContent = cm.arrow; a.style.cssText = `color:${cm.color};margin-right:2px`; a.title = cm.text; r.append(a); r.title = cm.text; } } s.textContent = d.kind === 'weapon' ? `${d.name} · Nv ${d.lvl} · Dano +${d.dmg} · ${d.price.toLocaleString('pt-BR')} moedas` : `${d.name} · ${d.price.toLocaleString('pt-BR')} moedas`; if (d.kind === 'weapon' && me.level < d.lvl) s.style.color = '#ff9b8e'; if (d.kind === 'potion') { // poções: compra de 1, 10 ou 100 de uma vez
-      const g = document.createElement('div'); g.className = 'qtybtns'; for (const q of [1, 10, 100]) { const b = document.createElement('button'); b.textContent = q === 1 ? 'Comprar' : `×${q}`; b.title = `${q} por ${(d.price * q).toLocaleString('pt-BR')} moedas`; b.disabled = me.gold < d.price * q; b.onclick = () => send({ t: 'b', npc: npc.id, key: k, qty: q }); g.appendChild(b); }
-      r.append(c, s, g); L.appendChild(r); continue; }
-    const b = document.createElement('button'); b.textContent = 'Comprar'; b.disabled = me.gold < d.price || (d.kind === 'weapon' && me.level < d.lvl); b.onclick = () => send({ t: 'b', npc: npc.id, key: k, qty: 1 }); r.append(c, s, b); L.appendChild(r); }
-  const bag = items.filter(i => !i.equip).sort((a, b) => a.slot - b.slot), h = document.createElement('h4'); h.textContent = bag.length ? 'Vender da bolsa' : 'Sua bolsa está vazia'; h.className = 'shoph'; L.appendChild(h);
-  for (const i of bag) { const r = document.createElement('div'); r.className = 'shopitem'; r.dataset.sell = i.key; const c = cv(56, 56); c.getContext('2d')!.drawImage(hdOf(icon(i.key)), 0, 0); c.style.imageRendering = 'pixelated'; const s = document.createElement('span'); s.textContent = `${ITEMS[i.key].name}${i.qty > 1 ? ` ×${i.qty}` : ''} · ${sellPrice(i)} moedas`; s.style.color = RARITY[i.rarity].color; s.title = itemText(i); const b = document.createElement('button'); b.textContent = 'Vender'; b.onclick = () => { if (i.rarity && !confirm(`Vender ${ITEMS[i.key].name} (${RARITY[i.rarity].name})?`)) return; send({ t: 'se', npc: npc.id, slot: i.slot }); }; r.append(c, s, b); if (i.qty > 1) { const ba = document.createElement('button'); ba.textContent = 'Vender tudo'; ba.onclick = () => sellAll(i); r.append(ba); } L.appendChild(r); }
+  // ---------- 0.65: lojas em grade de cartões ----------
+  $('#w-shop').classList.add('wide'); const shopMe = me;
+  const fmt = (n: number) => n.toLocaleString('pt-BR'), el = (tag: string, cls = '', html = '') => { const x = document.createElement(tag); if (cls) x.className = cls; if (html) x.innerHTML = html; return x; };
+  const bigIcon = (k: string) => { const c = cv(84, 84); c.getContext('2d')!.drawImage(hd3Of(icon(k)), 0, 0); c.className = 'sic'; return c; };
+  const freeSlots = CONFIG.invSize - items.filter(i => !i.equip).length, owned = (k: string) => items.some(i => i.key === k) || chest.some(i => i.key === k);
+  const stats = (k: string) => { const d = ITEMS[k], inst = { key: k, rarity: 0, plus: 0, opts: [], id: '', qty: 1, slot: 0, equip: null } as unknown as ItemInst, out: string[] = [];
+    if (d.lvl) out.push(`Nível ${d.lvl}`); const dm = itemStat(inst, 'dmg'), df = itemStat(inst, 'def'), hp = itemStat(inst, 'hp'); if (dm) out.push(`Dano +${dm}`); if (df) out.push(`Defesa +${df}`); if (hp) out.push(`Vida +${hp}`);
+    if (d.kind === 'potion') out.push(d.heal ? `Recupera ${fmt(d.heal)} de vida` : `Recupera ${fmt(d.mana ?? 0)} de mana`);
+    if (!dm && !df && !hp && d.kind !== 'potion') { const t = itemText(inst).split(' · ').slice(1, 2)[0]; if (t) out.push(t); } return out; };
+  const card = (k: string, buy: (q: number) => void, priceMul = 1) => { const me = shopMe;
+    const d = ITEMS[k], price = d.price * priceMul, lockLv = d.kind === 'weapon' && me.level < d.lvl, warnLv = !lockLv && !!d.lvl && me.level < d.lvl && (SLOTS as string[]).includes(d.kind), poor = me.gold < price;
+    const c = el('div', 'scard' + (lockLv || poor ? ' locked' : '')); c.style.setProperty('--rc', d.set ? SETS[d.set].trim : d.blade ?? '#5b4e7c'); c.title = itemText({ key: k, rarity: 0, plus: 0, opts: [], id: '', qty: 1, slot: 0, equip: null } as unknown as ItemInst);
+    c.append(bigIcon(k), el('b', 'snm', esc(d.name)), el('div', 'sst', stats(k).map(esc).join('<br>')));
+    const cm = cmpItem({ key: k, rarity: 0 }); if (cm) { const x = el('div', 'scmp', `${cm.arrow} ${esc(cm.text.replace('Comparado ao equipado: ', ''))}`); x.style.color = cm.color; c.append(x); }
+    c.append(el('div', 'spr', `<i class="coin"></i>${fmt(price)}`));
+    if (lockLv) c.append(el('div', 'swhy', `Precisa do nível ${d.lvl}`)); else if (poor) c.append(el('div', 'swhy', `Faltam ${fmt(price - me.gold)} moedas`)); else if (warnLv) c.append(el('div', 'swhy warn', `Usa a partir do nível ${d.lvl}`));
+    const row = el('div', 'sbtn');
+    if (d.kind === 'potion' || isStack(d)) for (const q of [1, 10, 100]) { const bb = el('button', q === 1 ? 'main' : '', q === 1 ? 'Comprar' : `×${q}`) as HTMLButtonElement; bb.title = `${q} por ${fmt(price * q)} moedas`; bb.disabled = me.gold < price * q; bb.onclick = () => buy(q); row.append(bb); }
+    else { const bb = el('button', 'main', 'Comprar') as HTMLButtonElement; bb.disabled = lockLv || poor || freeSlots < 1; if (freeSlots < 1) bb.title = 'Bolsa cheia'; bb.onclick = () => buy(1); row.append(bb); }
+    c.append(row); return c; };
+  const list = SHOPS[npc.shop!].filter(x => (!ITEMS[x].set && ITEMS[x].kind !== 'wings' && ITEMS[x].kind !== 'weapon') || canWield(myCls, ITEMS[x]));
+  const KIND: Record<string, string> = { potion: 'Poções', jewel: 'Joias', box: 'Caixas', material: 'Materiais', ring: 'Acessórios', amulet: 'Acessórios', pack: 'Pacotes', wings: 'Asas', pet: 'Pets', helm: 'Peças', armor: 'Peças', pants: 'Peças', boots: 'Peças' };
+  const catOf = (k: string) => { const d = ITEMS[k]; return d.set ? 'Sets' : d.kind === 'weapon' ? WTYPE_NAME[d.wtype!] : KIND[d.kind] ?? 'Outros'; };
+  const cats = [...new Set(list.map(catOf)), 'Vender']; let tab = shopTab[npc.id]; if (!tab || !cats.includes(tab)) tab = shopTab[npc.id] = cats[0];
+  if (cats.length > 1) { const bar = el('div', 'stabs'); for (const c of cats) { const bt = el('button', c === tab ? 'on' : '', esc(c)); bt.onclick = () => { shopTab[npc.id] = c; shopKey = ''; renderShop(); }; bar.append(bt); } L.append(bar); }
+  L.append(el('div', 'sgold', `Suas moedas: <i class="coin"></i><b>${fmt(me.gold)}</b> · bolsa: ${freeSlots} espaços livres`));
+  if (tab === 'Sets') { // cartão de cada set: retrato 3D vestindo o set, bônus legíveis e as 4 peças
+    const setKeys = [...new Set(list.filter(k => ITEMS[k].set).map(k => ITEMS[k].set!))];
+    for (const sk of setKeys) { const S = SETS[sk], pieces = SET_PIECES.map(p => `${S.key}_${p}`).filter(k => ITEMS[k] && list.includes(k)), have = SET_PIECES.filter(p => items.some(i => i.key === `${S.key}_${p}` && i.equip)).length;
+      const box = el('div', 'sset'); box.style.setProperty('--rc', S.trim); const left = el('div', 'sportrait');
+      const look = lookFromGear(myCls.name, HAIR_COLORS[myLook.hc], myLook.hs, { ...Object.fromEntries(SET_PIECES.map(p => [p, `${S.key}_${p}`])), weapon: myCls.weapon }), pr = R3.portrait(`set:${S.key}:${myCls.key}:${myLook.hc}:${myLook.hs}`, look);
+      if (pr) { const c = cv(192, 192); c.getContext('2d')!.drawImage(pr, 0, 0); left.append(c); } else { const c = cv(FRAME_W * 2, FRAME_H * 2); c.getContext('2d')!.drawImage(hdOf(heroSprites(look)[0][0]), 0, 0); c.classList.add('px'); left.append(c); }
+      const right = el('div', 'sinfo'); right.append(el('b', 'snm', `Set ${esc(S.name)}`), el('div', 'sst', `${esc(CLASSES[S.cls!]?.name ?? '')} · Nível ${S.lvl}${me.level < S.lvl ? ` <span class="warn">(você tem ${me.level})</span>` : ''}`));
+      const bon = el('div', 'sbonus'); for (const [n, t] of [[2, `+${S.bonus.def} defesa`], [3, `+${S.bonus.hp} vida`], [4, `+${Math.round(S.bonus.atk * 100)}% ataque`]] as [number, string][]) bon.append(el('div', have >= n ? 'on' : '', `<i>${n} peças</i> ${t}`)); if (S.ward) bon.append(el('div', '', '<i>cada peça</i> -25% do golpe dos monstros do nível 400')); right.append(bon);
+      const pg = el('div', 'sgrid small'); for (const k of pieces) pg.append(card(k, q => send({ t: 'b', npc: npc.id, key: k, qty: q }))); right.append(pg);
+      const miss = pieces.filter(k => !owned(k)), total = miss.reduce((a2, k) => a2 + ITEMS[k].price, 0), all = el('button', 'main sall', miss.length ? `Comprar o set inteiro · <i class="coin"></i>${fmt(total)}${miss.length < pieces.length ? ` (faltam ${miss.length} peças)` : ''}` : 'Você já tem todas as peças') as HTMLButtonElement;
+      all.disabled = !miss.length || me.gold < total || freeSlots < miss.length; if (freeSlots < miss.length) all.title = 'Bolsa sem espaço para todas as peças'; all.onclick = () => { for (const k of miss) send({ t: 'b', npc: npc.id, key: k, qty: 1 }); };
+      right.append(all); box.append(left, right); L.append(box); }
+  } else if (tab === 'Vender') {
+    const bag = items.filter(i => !i.equip).sort((x, y) => x.slot - y.slot); if (!bag.length) L.append(el('div', 'info', 'Sua bolsa está vazia.'));
+    const g = el('div', 'sgrid'); for (const i of bag) { const c = el('div', 'scard'); c.dataset.sell = i.key; c.style.setProperty('--rc', RARITY[i.rarity].color); c.title = itemText(i); const nm = el('b', 'snm', `${esc(ITEMS[i.key].name)}${i.plus ? ` +${i.plus}` : ''}${i.qty > 1 ? ` ×${i.qty}` : ''}`); nm.style.color = RARITY[i.rarity].color;
+      c.append(bigIcon(i.key), nm, el('div', 'spr', `<i class="coin"></i>${fmt(sellPrice(i))}`)); const row = el('div', 'sbtn'), bb = el('button', 'main', 'Vender'); bb.onclick = () => { if (i.rarity && !confirm(`Vender ${ITEMS[i.key].name} (${RARITY[i.rarity].name})?`)) return; send({ t: 'se', npc: npc.id, slot: i.slot }); }; row.append(bb);
+      if (i.qty > 1) { const ba = el('button', '', 'Vender tudo'); ba.onclick = () => sellAll(i); row.append(ba); } c.append(row); g.append(c); } L.append(g);
+  } else { const g = el('div', 'sgrid'); for (const k of list.filter(x => catOf(x) === tab)) g.append(card(k, q => send({ t: 'b', npc: npc.id, key: k, qty: q }))); L.append(g); }
 }
 let miniBase: Cv | null = null;
 const TILE_COL = ['#4c8a3f', '#a29a8b', '#2f74b5', '#e4edf6', '#a6d6ee', '#94734b', '#e8601c', '#3b3236', '#2a4a30', '#45404f', '#e6e2ee', '#7fa3dc', '#14121c', '#d9bc7a'];
@@ -869,7 +915,7 @@ $('#trashall').onclick = () => { const list = items.filter(junk); if (!list.leng
 const bloomC = cv(16, 16), bloomX = bloomC.getContext('2d')!; noHd.add(bloomC);
 let ghosts: { c: Cv; x: number; y: number; t: number }[] = [];
 let inviteKind = 'p', trade: any = null, lootHidden = true;
-let miniAt = 0, autoAt = 0; const cdEl: Record<number, HTMLElement> = {}, cdVal: Record<number, string> = {}; let shopKey = '';
+let miniAt = 0, autoAt = 0; const cdEl: Record<number, HTMLElement> = {}, cdVal: Record<number, string> = {}; let shopKey = ''; const shopTab: Record<string, string> = {};
 function menuFrame(ts: number) {
   if (!menuOn || running) return; requestAnimationFrame(menuFrame);
   const m = getMap('valoria');

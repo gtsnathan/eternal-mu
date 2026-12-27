@@ -113,6 +113,24 @@ h1{font-weight:800;letter-spacing:4px}.shopitem canvas{width:28px;height:28px}.o
 .tcols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.tcols small{color:var(--gold)}.tgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin-top:6px}#w-trade{width:min(520px,calc(100vw - 16px));z-index:8}
 .sethead{display:flex;gap:10px;align-items:center;margin-top:10px;padding:5px;background:#0f0b1c88;border:1px solid #5b4e7c}.sethead canvas{width:40px;height:56px;image-rendering:pixelated;flex:none}.sethead small{display:block;color:var(--dim);font-size:11px;margin-top:2px}
 .shoph{margin:12px 0 2px;color:var(--gold);font-size:13px}#shopl{max-height:62dvh;overflow:auto}
+/* 0.65: lojas em cartões */
+#w-shop.wide{width:min(940px,calc(100vw - 16px))}#w-shop.wide #shopl{max-height:calc(100dvh - 90px);overflow-x:hidden}
+.stabs{display:flex;flex-wrap:wrap;gap:5px;margin:2px 0 8px}.stabs button{font-size:12px;padding:5px 11px;border-radius:14px;background:#1a1430;border:1px solid #4a3e6c;color:#d8d0ea}.stabs button.on{background:#3a2a6a;border-color:var(--gold);color:var(--gold)}
+.sgold{font-size:12px;color:var(--dim);margin:0 0 8px}.sgold b{color:var(--gold)}
+.coin{display:inline-block;width:11px;height:11px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff3b0,#e0b03a 55%,#8a6418);margin-right:4px;vertical-align:-1px;box-shadow:0 0 0 1px #5a3e0c}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px}.sgrid.small{grid-template-columns:repeat(auto-fill,minmax(122px,1fr));margin-top:8px}
+.scard{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 7px;background:linear-gradient(#1c1530,#120d22);border:2px solid color-mix(in srgb,var(--rc) 55%,#2a2240);border-radius:8px;text-align:center;position:relative;min-width:0}
+.scard:hover{border-color:var(--rc);box-shadow:0 0 12px color-mix(in srgb,var(--rc) 40%,transparent)}.scard .sic{width:84px;height:84px;filter:drop-shadow(0 3px 4px #0008)}.sgrid.small .scard .sic{width:64px;height:64px}
+.scard .snm{font-size:13px;line-height:1.2;color:#f4efe2}.scard .sst{font-size:11px;color:#c9c3d6;line-height:1.35}.scard .scmp{font-size:11px;line-height:1.3}.scard .spr{font-size:13px;color:var(--gold);font-weight:700;margin-top:auto}
+.scard .swhy{font-size:11px;color:#ff9b8e}.scard .swhy.warn,.warn{color:#ffcf7a}.scard .sbtn{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;width:100%}.scard .sbtn button{padding:5px 8px;font-size:12px}.scard .sbtn button.main{flex:1}
+.scard.locked .sic{filter:grayscale(1) brightness(.6)}.scard.locked .snm,.scard.locked .sst{opacity:.6}
+.sset{display:flex;gap:12px;padding:10px;margin-bottom:12px;background:linear-gradient(90deg,color-mix(in srgb,var(--rc) 16%,#140f24),#120d22);border:2px solid color-mix(in srgb,var(--rc) 60%,#2a2240);border-radius:10px}
+.sportrait{flex:none;width:170px;display:flex;align-items:flex-end;justify-content:center;background:radial-gradient(ellipse at 50% 85%,color-mix(in srgb,var(--rc) 35%,transparent),transparent 70%);border-radius:8px}.sportrait canvas{width:170px;height:170px}.sportrait canvas.px{width:80px;height:112px;image-rendering:pixelated;margin-bottom:20px}
+.sinfo{flex:1;min-width:0}.sinfo>.snm{font-size:17px;color:var(--rc)}.sinfo>.sst{font-size:12px;color:#c9c3d6;margin:2px 0 6px}
+.sbonus{display:flex;flex-wrap:wrap;gap:5px}.sbonus div{font-size:12px;padding:3px 8px;border-radius:12px;background:#0f0b1c;border:1px solid #3a3058;color:#c9c3d6}.sbonus div.on{border-color:#6fe38a;color:#9dffb0}.sbonus i{font-style:normal;color:var(--gold);margin-right:4px}
+.sall{width:100%;margin-top:8px;padding:8px}
+.smats{display:flex;flex-direction:column;gap:2px;width:100%;font-size:11px;color:#ff9b8e;text-align:left}.smats div{display:flex;align-items:center;gap:4px}.smats div.ok{color:#79e08a}.smats canvas{width:20px;height:20px;flex:none}
+@media (max-width:620px){.sset{flex-direction:column;align-items:center}.sportrait{width:100%}.sgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.sgrid.small{grid-template-columns:repeat(2,minmax(0,1fr))}.scard .sic{width:64px;height:64px}}
 body{background:#0a0814}
 .screen{background:linear-gradient(180deg,#120c28cc,#0a0814d9)}
 h1{font-size:44px;letter-spacing:5px;background:linear-gradient(180deg,#fff2c0,#e9c46a 48%,#a8671e);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;filter:drop-shadow(3px 3px 0 #2a1508) drop-shadow(0 0 16px #e9a63a66)}
@@ -451,6 +469,6 @@ body.boss #evbar{top:calc(52px + env(safe-area-inset-top))}
 <div id="root"></div>
 <div id="over"></div>
 <div id="vtag"></div>
-<script src="game.js?v=0.64.0"></script>
+<script src="game.js?v=0.65.0"></script>
 </body>
 </html>
