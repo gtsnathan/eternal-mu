@@ -186,7 +186,7 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
   const CH = 12, P = pal(m.id);
   // chão: a pixel art do jogo 2D vira a textura de cada bloco 12×12
   for (let cy = 0; cy * CH < m.h; cy++) for (let cx = 0; cx * CH < m.w; cx++) {
-    const t = tex(bake(cx, cy), false); t.minFilter = THREE.LinearMipmapLinearFilter; if (qual > 0) t.magFilter = THREE.LinearFilter; disposables.push(t); // chão suavizado: sem os quadradinhos da pixel art de perto
+    const t = tex(bake(cx, cy), false); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; disposables.push(t); // chão suavizado: sem os quadradinhos da pixel art de perto
     const mat = new THREE.MeshLambertMaterial({ map: t, alphaTest: 0.5 }); disposables.push(mat);
     const geo = new THREE.PlaneGeometry(CH, CH); geo.rotateX(-Math.PI / 2); disposables.push(geo);
     const pl = new THREE.Mesh(geo, mat); pl.position.set(cx * CH + CH / 2, 0, cy * CH + CH / 2); pl.receiveShadow = true; mapG.add(pl);
@@ -199,7 +199,7 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
     for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) if (m.tiles[j * m.w + i] === tt) { pos.push(i, y, j, i, y, j + 1, i + 1, y, j + 1, i, y, j, i + 1, y, j + 1, i + 1, y, j); uv.push(0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1); }
     if (!pos.length) continue;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
-    const frames = [0, 1, 2, 3].map(f => tex(tile(tt, 0, f))); if (qual > 0) for (const f of frames) if (f.magFilter !== THREE.LinearFilter) { f.magFilter = THREE.LinearFilter; f.needsUpdate = true; }
+    const frames = [0, 1, 2, 3].map(f => tex(tile(tt, 0, f))); for (const f of frames) if (f.magFilter !== THREE.LinearFilter) { f.magFilter = THREE.LinearFilter; f.needsUpdate = true; }
     const mt = tt === T.LAVA ? new THREE.MeshBasicMaterial({ map: frames[0] }) : new THREE.MeshLambertMaterial({ map: frames[0] });
     disposables.push(g, mt); waterMats.push({ m: mt as any, frames });
     const me = new THREE.Mesh(g, mt); me.receiveShadow = true; mapG.add(me);
@@ -246,7 +246,7 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
   for (const n of m.npcs) {
     let md: Mdl;
     if (n.id === 'prensa') md = press(); else if (n.id === 'bau') md = chestM();
-    else { md = (qual > 0 && puppetHero(npcLook(n))) || hero(npcLook(n)); if (n.id === 'artifice') addWings(md, 'wing_arcane_wizard_1'); }
+    else { md = puppetHero(npcLook(n)) || hero(npcLook(n)); if (n.id === 'artifice') addWings(md, 'wing_arcane_wizard_1'); }
     bakeModel(md); md.yaw = Math.PI * .25;
     md.g.position.set(n.x, 0, n.y); mapG.add(md.g); npcM.push({ m: md, n });
     md.shadow.position.set(n.x, 0.02, n.y); mapG.add(md.shadow);
@@ -278,14 +278,33 @@ function prop(o: GameMap['objs'][number], P: Pal, s: GL, g: GL, id: string) {
         put(s, DOD, P.rock, cx, .1, cz, .4, .18, .4); lights.push({ x: cx, y: .7, z: cz, c, r: 2.4, night: false }); break; }
       const k = .8 + rr(4) * .5; put(s, DOD, P.rock, cx, .3 * k, cz, .55 * k, .42 * k, .5 * k, rr(1) * 3, rr(2) * 3, 0); put(s, DOD, shade(P.rock, -14), cx + .35, .14, cz + .2, .26, .2, .24, rr(3), rr(5), 0);
       if (P.snow) put(s, SPH, '#f4f9ff', cx, .55 * k, cz, .4 * k, .12, .36 * k); break; }
-    case 'house': { const w = o.w, d = o.h, H = 1.8, roof = P.roof[v % 2];
-      put(s, BOX, P.wall, cx, H / 2, cz, w - .2, H, d - .2); put(s, BOX, shade(P.wall, -40), cx, .12, cz, w - .1, .24, d - .1);
-      for (const sx of [-1, 1]) put(s, BOX, shade(P.trunk, 10), cx + sx * (w / 2 - .14), H / 2, cz + d / 2 - .1, .12, H, .06);
-      const r = d / 2 + .25; put(s, PRISM, roof, cx, H + r * .42, cz, r, w + .3, r * .85, -Math.PI / 2, 0, Math.PI / 2);
-      put(s, BOX, shade(roof, -45), cx, H + r * 1.27, cz, w + .4, .12, .16); put(s, BOX, shade(roof, -30), cx, H + .02, cz + d / 2 + .12, w + .34, .08, .1);
-      put(s, BOX, '#4a3020', cx, .5, cz + d / 2 - .08, .55, 1, .06);
-      for (const wx of [-w / 2 + .6, w / 2 - .6]) { put(g, BOX, '#ffcf7a', cx + wx, 1.15, cz + d / 2 - .09, .38, .36, .04); lights.push({ x: cx + wx, y: 1.15, z: cz + d / 2 + .1, c: '#ffc66a', r: 1.6, night: true }); }
-      put(s, BOX, '#7a6a5a', cx + w / 2 - .6, H + r * .9, cz - .2, .32, .8, .32); if (P.snow) put(s, PRISM, '#f4f9ff', cx, H + r * .62, cz, r * .7, w + .32, r * .5, -Math.PI / 2, 0, Math.PI / 2);
+    case 'house': { const w = o.w, d = o.h, H = 1.8, roof = P.roof[v % 2], fz = cz + d / 2 - .1;
+      if (/dunas|solmira/.test(id)) { // casa de adobe do deserto: paredes arredondadas, terraço com mureta, cúpula, porta em arco e toldo
+        const wall = P.wall, wd = shade(wall, -26); put(s, RBOX, wall, cx, H / 2, cz, w - .2, H, d - .2); put(s, RBOX, wd, cx, .14, cz, w - .05, .28, d - .05);
+        put(s, BOX, shade(wall, 10), cx, H + .04, cz, w - .1, .1, d - .1); for (const [ox, oz, lx, lz] of [[0, d / 2 - .1, w - .1, .12], [0, -d / 2 + .1, w - .1, .12], [w / 2 - .1, 0, .12, d - .1], [-w / 2 + .1, 0, .12, d - .1]]) put(s, BOX, wall, cx + ox, H + .22, cz + oz, lx, .3, lz);
+        if (w >= 4) { put(s, CYL12, wall, cx - w / 4, H + .3, cz - .2, .62, .5, .62); put(s, HALF, roof, cx - w / 4, H + .55, cz - .2, .64, .6, .64); put(s, CONE, '#d9a640', cx - w / 4, H + 1.25, cz - .2, .05, .3, .05); }
+        put(s, BOX, '#4a3020', cx, .55, fz + .02, .6, 1.1, .06); put(s, HALF, '#4a3020', cx, 1.1, fz + .02, .3, .25, .03, Math.PI / 2); put(s, RBOX, wd, cx, 1.2, fz + .05, .9, 1.35, .05);
+        put(s, BOX, roof, cx, 1.62, fz + .45, 1.3, .05, .8, .35); for (const sx of [-1, 1]) put(s, CYL, '#6a4a2a', cx + sx * .6, .85, fz + .8, .03, 1.6, .03);
+        for (const wx of [-w / 2 + .55, w / 2 - .55]) { put(g, BOX, '#ffcf7a', cx + wx, 1.2, fz + .01, .3, .34, .04); put(s, HALF, wd, cx + wx, 1.37, fz + .02, .17, .12, .03, Math.PI / 2); lights.push({ x: cx + wx, y: 1.2, z: fz + .2, c: '#ffc66a', r: 1.6, night: true }); }
+        for (const sx of [-1, 1]) { put(s, SPH, '#b5643a', cx + sx * (w / 2 - .25), .25, fz + .35, .17, .2, .17); put(s, TUFT, '#5a9a3a', cx + sx * (w / 2 - .25), .4, fz + .35, 1.2, 1.2, 1.2); }
+        break; }
+      // casa de enxaimel: base de pedra, vigas de madeira, telhado com telhas em fileiras, janelas com floreira, chaminé
+      put(s, BOX, P.wall, cx, H / 2, cz, w - .2, H, d - .2); put(s, RBOX, shade(P.stone, -10), cx, .22, cz, w - .05, .44, d - .05);
+      const tb = shade(P.trunk, 4); for (const sx of [-1, 1]) for (const zz of [fz, cz - d / 2 + .1]) put(s, BOX, tb, cx + sx * (w / 2 - .12), H / 2 + .2, zz, .14, H - .2, .1);
+      put(s, BOX, tb, cx, H - .05, fz + .01, w - .2, .12, .1); put(s, BOX, tb, cx, .95, fz + .01, w - .2, .1, .1);
+      for (const sx of [-1, 1]) put(s, BOX, tb, cx + sx * (w / 4 + .1), 1.35, fz + .015, .08, .95, .06, 0, 0, sx * .55);
+      const r = d / 2 + .35; put(s, PRISM, roof, cx, H + r * .42, cz, r, w + .5, r * .85, -Math.PI / 2, 0, Math.PI / 2);
+      for (let k = 1; k <= 4; k++) for (const sz of [-1, 1]) { const t = k / 5, y = H + r * 1.27 * (1 - t) + .03, z = cz + sz * (r * .74 * t); put(s, BOX, shade(roof, k % 2 ? -14 : 6), cx, y, z, w + .52, .05, .14, sz * -.92); }
+      put(s, CYL, shade(roof, -45), cx, H + r * 1.27, cz, .09, w + .55, .09, 0, 0, Math.PI / 2);
+      put(s, BOX, '#4a3020', cx, .55, fz + .02, .6, 1.1, .06); put(s, BOX, tb, cx, 1.14, fz + .04, .75, .1, .08); put(s, RBOX, shade(P.stone, -20), cx, .05, fz + .3, .9, .1, .4); put(s, SPH0, '#d9b24a', cx + .2, .55, fz + .07, .03, .03, .03);
+      for (const wx of [-w / 2 + .6, w / 2 - .6]) {
+        put(g, BOX, '#ffcf7a', cx + wx, 1.3, fz + .01, .38, .36, .04); put(s, BOX, tb, cx + wx, 1.3, fz + .03, .46, .05, .05); put(s, BOX, tb, cx + wx, 1.3, fz + .03, .05, .44, .05);
+        for (const sx of [-1, 1]) put(s, BOX, shade(roof, 10), cx + wx + sx * .29, 1.3, fz + .04, .13, .44, .03);
+        put(s, BOX, '#6a4a2a', cx + wx, 1.06, fz + .12, .5, .1, .16); for (let f = 0; f < 4; f++) put(s, FLOWER, ['#e0425a', '#f4e36b', '#f2a0c0', '#ffffff'][f], cx + wx - .18 + f * .12, 1.15, fz + .14, 1.2, 1.2, 1.2);
+        lights.push({ x: cx + wx, y: 1.3, z: fz + .2, c: '#ffc66a', r: 1.6, night: true });
+      }
+      put(s, RBOX, '#7a6a5a', cx + w / 2 - .6, H + r * .9, cz - .2, .34, .9, .34); put(s, BOX, '#4a4040', cx + w / 2 - .6, H + r * .9 + .48, cz - .2, .42, .08, .42);
+      if (P.snow) { put(s, PRISM, '#f4f9ff', cx, H + r * .66, cz, r * .72, w + .54, r * .5, -Math.PI / 2, 0, Math.PI / 2); put(s, BOX, '#f4f9ff', cx + w / 2 - .6, H + r * .9 + .55, cz - .2, .42, .08, .42); }
       break; }
     case 'wall': put(s, BOX, P.stone, cx, .65, cz, 1, 1.3, .9); put(s, BOX, shade(P.stone, -24), cx, 1.36, cz, 1.04, .14, .96); break;
     case 'fountain': { const R0 = Math.min(o.w, o.h) / 2; put(s, CYL12, P.stone, cx, .28, cz, R0 * .92, .56, R0 * .92); put(g, CYL12, '#5ab0e8', cx, .5, cz, R0 * .78, .06, R0 * .78);
@@ -503,6 +522,19 @@ function smoothWing(md: Mdl, p: THREE.Group, s: number, k: number, bat: boolean,
   for (let i = 0; i < 9; i++) { const t = i / 8, x = wr[0] * (1 - t) + .02, y = wr[1] * (1 - t) + .02; F(x, y, -.6 - t * .7, .32, 1.8, light, .012); } // coberteiras
   for (let i = 0; i < 6; i++) { const t = i / 5, x = (wr[0] + .04) * (1 - t * .9), y = (wr[1] + .05) * (1 - t * .9); F(x, y, -.4 - t * .8, .2, 1.8, light, .02); }
 }
+/** Junta as penas e ossos de uma asa num desenho só, com cor por vértice e luz própria: a asa fica igual em qualquer mapa
+ *  (antes as penas dependiam da luz e da névoa de cada lugar e ficavam escuras ou listradas fora de Valoria). */
+function mergeWing(md: Mdl, p: THREE.Group, tint: string, glowCol: string, tier: number) {
+  const parts: THREE.BufferGeometry[] = [], old: THREE.Mesh[] = [];
+  for (const o of p.children) { const me = o as THREE.Mesh; if (!me.isMesh) continue; const g = me.geometry.index ? me.geometry.toNonIndexed() : me.geometry.clone(); if (g.attributes.uv) g.deleteAttribute('uv'); me.updateMatrix(); g.applyMatrix4(me.matrix);
+    const c = (me.material as THREE.MeshLambertMaterial).color ?? C.set('#ffffff'), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (!g.attributes.normal) g.computeVertexNormals(); parts.push(g); old.push(me); }
+  if (parts.length < 2) { parts.forEach(g => g.dispose()); return; }
+  const merged = mergeGeometries(parts); parts.forEach(g => g.dispose()); if (!merged) return;
+  for (const me of old) me.removeFromParent(); md.geos.push(merged);
+  const mt = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: new THREE.Color(tint).lerp(new THREE.Color(glowCol), .25), emissiveIntensity: .42 + tier * .05 }); (mt as any).userData.glow = 1; md.mats.push(mt);
+  const w = new THREE.Mesh(merged, mt); w.castShadow = true; p.add(w);
+}
 function addWings(md: Mdl, key: string) {
   const d = ITEMS[key]; if (!d) return; const tier = d.wtier ?? 0, bat = d.cls === 'dark_warrior' || d.cls === 'shadow_summoner', k = .75 + tier * .17;
   const sm = roundOn, geo = sm ? null : new THREE.ShapeGeometry(wingShape(bat)); if (geo) md.geos.push(geo);
@@ -510,7 +542,7 @@ function addWings(md: Mdl, key: string) {
   const root = new THREE.Group(); root.position.set(0, 1.42, -.2); md.body.add(root);
   for (const s of [-1, 1]) {
     const p = new THREE.Group(); root.add(p);
-    if (sm) smoothWing(md, p, s, k, bat, d.tint ?? '#ffffff', m, tier);
+    if (sm) { smoothWing(md, p, s, k, bat, d.tint ?? '#ffffff', m, tier); mergeWing(md, p, d.tint ?? '#ffffff', d.blade ?? d.tint ?? '#ffffff', tier); }
     else { const w = new THREE.Mesh(geo!, m); w.scale.set(s * k, k, k); w.castShadow = true; p.add(w); }
     if (tier >= 2 && !(sm && !bat)) { const ag = sm ? new THREE.ShapeGeometry(wingShape(bat, true)) : geo!; if (sm) md.geos.push(ag); const a = new THREE.Mesh(ag, new THREE.MeshBasicMaterial({ color: d.blade, transparent: true, opacity: sm ? .14 + tier * .03 : .28, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false })); md.mats.push(a.material as any); a.scale.set(s * k * 1.1, k * 1.1, k); a.position.z = -.03; p.add(a); }
     md.wings.push(p);
@@ -671,7 +703,7 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       if (key === 'hydraqueen') for (const s of [-1, 1]) { const n2 = mesh(md, BOX, M1, b, s * .2, .75, .3, .1, .4, .1, .5, 0, -s * .4); mesh(md, BOX, M1, n2, 0, .55, .1, 1.6, .5, 1.6); }
       for (let i = 0; i < 4; i++) mesh(md, BOX, M1, b, 0, .44 - i * .04, -.42 - i * .2, .2 - i * .04, .14 - i * .02, .24, .15);
       md.legs = legs([[-.14, .22], [.14, .22], [-.14, -.22], [.14, -.22]], .3, .09);
-      if (!/skyserpent|icewyrm/.test(key)) { const geo = new THREE.ShapeGeometry(wingShape(true)); md.geos.push(geo); const wm = new THREE.MeshLambertMaterial({ color: c2, side: THREE.DoubleSide, flatShading: true }); md.mats.push(wm); const root = new THREE.Group(); root.position.set(0, .62, .05); b.add(root); for (const s of [-1, 1]) { const p = new THREE.Group(); root.add(p); if (roundOn) smoothWing(md, p, s, .75, true, c2, wm, 0); else { const w = new THREE.Mesh(geo, wm); w.scale.set(s * .75, .75, .75); w.castShadow = true; p.add(w); } md.wings.push(p); } }
+      if (!/skyserpent|icewyrm/.test(key)) { const geo = new THREE.ShapeGeometry(wingShape(true)); md.geos.push(geo); const wm = new THREE.MeshLambertMaterial({ color: c2, side: THREE.DoubleSide, flatShading: true }); md.mats.push(wm); const root = new THREE.Group(); root.position.set(0, .62, .05); b.add(root); for (const s of [-1, 1]) { const p = new THREE.Group(); root.add(p); if (roundOn) { smoothWing(md, p, s, .75, true, c2, wm, 0); mergeWing(md, p, c2, c2, 0); } else { const w = new THREE.Mesh(geo, wm); w.scale.set(s * .75, .75, .75); w.castShadow = true; p.add(w); } md.wings.push(p); } }
       break; }
     case 'treant': {
       md.legs = legs([[-.12, 0], [.12, 0]], .3, .14); mesh(md, CYL, M1, b, 0, .62, 0, .22, .7, .2); mesh(md, SPH, lam(md, c2), b, 0, 1.1, 0, .42, .36, .4); mesh(md, SPH, lam(md, shade(c2, 14)), b, .22, 1.2, .1, .26, .22, .26);
@@ -803,21 +835,21 @@ function petModel(key: string): Mdl {
   const sp = petSprites(key)[0][0], cols = sampleCols(key, sp), md = creature(key, cols, .55);
   md.fly = key === 'pet_angel' || key === 'pet_imp' || key === 'pet_dragon'; bakeModel(md); return md;
 }
-function build(e: EntLike, look: Look | null): Mdl { roundOn = qual > 0; try { return buildRaw(e, look); } finally { roundOn = false; } }
+function build(e: EntLike, look: Look | null): Mdl { roundOn = true; try { return buildRaw(e, look); } finally { roundOn = false; } } // modelos novos em qualquer qualidade gráfica
 function buildRaw(e: EntLike, look: Look | null): Mdl {
-  if (e.k === 'p') { const md = (qual > 0 && puppetHero(look!)) || hero(look!); if (e.info.wings) addWings(md, e.info.wings); bakeModel(md); if (e.info.pet) { md.pet = petModel(e.info.pet); entG.add(md.pet.g); entG.add(md.pet.shadow); } return md; }
+  if (e.k === 'p') { const md = puppetHero(look!) || hero(look!); if (e.info.wings) addWings(md, e.info.wings); bakeModel(md); if (e.info.pet) { md.pet = petModel(e.info.pet); entG.add(md.pet.g); entG.add(md.pet.shadow); } return md; }
   if (e.k === 'm') {
     const key = e.info.mob, sz = mobSize(key) / 32;
     const cols: [string, string, string] = e.info.g ? ['#d9a62a', '#a8761a', '#fff2a0'] : MOB_COLS[key] ?? sampleCols(key, mobSprites(key)[0][0]);
     const h = 1.75 * Math.pow(sz / 1.75, .6) * (e.info.wb ? 1.4 : e.info.h ? 1.1 : 1), emiss = e.info.g ? '#a07010' : e.info.wb ? '#801010' : e.info.h ? '#40106a' : null;
-    const pm = qual > 0 ? puppetMob(key, h * 1.05, !!e.info.g) : null; if (pm) { if (emiss) for (const m of pm.mats) if (m.emissive && !(m as any).userData.glow) { m.emissive.set(emiss); m.emissiveIntensity = .35; } pm.wb = !!e.info.wb; bakeModel(pm); return pm; }
+    const pm = puppetMob(key, h * 1.05, !!e.info.g); if (pm) { if (emiss) for (const m of pm.mats) if (m.emissive && !(m as any).userData.glow) { m.emissive.set(emiss); m.emissiveIntensity = .35; } pm.wb = !!e.info.wb; bakeModel(pm); return pm; }
     const md = creature(key, cols, h, emiss);
     md.wb = !!e.info.wb; bakeModel(md); return md;
   }
   if (e.k === 's') { const c = e.info.mob === 'wisp' ? '#6dff9c' : '#a04dff'; return creature(e.info.mob === 'wisp' ? 'wisp' : 'shade', [c, shade(c, -40), '#ffffff'], .9, null); }
   // item caído: ícone de frente para a câmera e, se raro, um feixe de luz
   const md = newMdl(), d = e.info.key ? ITEMS[e.info.key] : null;
-  if (!(qual > 0 && d && dropModel(md, d))) { const sm = new THREE.SpriteMaterial({ map: tex(icon(e.info.key ?? null)), transparent: true, alphaTest: .3 }); const spr = new THREE.Sprite(sm); spr.scale.set(.85, .85, 1); md.body.add(spr); md.spr = spr; }
+  if (!(d && dropModel(md, d))) { const sm = new THREE.SpriteMaterial({ map: tex(icon(e.info.key ?? null)), transparent: true, alphaTest: .3 }); const spr = new THREE.Sprite(sm); spr.scale.set(.85, .85, 1); md.body.add(spr); md.spr = spr; }
   if (e.info.rarity || d?.set || d?.kind === 'box' || (e.info.pl ?? 0) >= 9) {
     const col = e.info.rarity ? RARITY[e.info.rarity].color : d?.kind === 'box' ? d.blade! : (e.info.pl ?? 0) >= 9 ? '#ff9de6' : '#ffd76a';
     const bm = new THREE.MeshBasicMaterial({ color: col, map: tex(glowSprite(col)), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity: .8 });
@@ -948,7 +980,7 @@ let curNight = 0, lightAt = 0;
 /** Os modelos prontos chegaram depois do mapa: refaz só os NPCs. */
 function rebuildNpcs() {
   const b = npcBuilt!; b.ver = MD.modelsVer;
-  for (const it of npcM) { if (it.n.id === 'prensa' || it.n.id === 'bau') continue; const md = (qual > 0 && puppetHero(b.npcLook(it.n))); if (!md) continue; if (it.n.id === 'artifice') addWings(md, 'wing_arcane_wizard_1'); bakeModel(md); md.yaw = Math.PI * .25;
+  for (const it of npcM) { if (it.n.id === 'prensa' || it.n.id === 'bau') continue; const md = puppetHero(b.npcLook(it.n)); if (!md) continue; if (it.n.id === 'artifice') addWings(md, 'wing_arcane_wizard_1'); bakeModel(md); md.yaw = Math.PI * .25;
     md.g.position.copy(it.m.g.position); md.shadow.position.copy(it.m.shadow.position); disposeMdl(it.m); mapG.add(md.g); mapG.add(md.shadow); it.m = md; }
 }
 export function render(ts: number, youPos: { x: number; y: number } | null) {

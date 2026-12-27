@@ -780,7 +780,7 @@ function bakeChunk(m: GameMap, cx: number, cy: number): Cv {
 function frame(ts: number) {
   if (!running) return; requestAnimationFrame(frame);
   const dt = Math.min(.1, (ts - (lastFrame || ts)) / 1000); lastFrame = ts; if (!map) return;
-  if (gfxAuto && quality > 0) { frameAcc += dt; if (++frameN >= 90) { const avg = frameAcc / 90; frameAcc = 0; frameN = 0; if (avg > 1 / 48 && ts > gfxHold) { quality--; gfxHold = ts + 3000; applyGfx(); return; } } }
+  if (gfxAuto && quality > 1) { frameAcc += dt; if (++frameN >= 90) { const avg = frameAcc / 90; frameAcc = 0; frameN = 0; if (avg > 1 / 40 && ts > gfxHold) { quality--; gfxHold = ts + 3000; applyGfx(); return; } } }
   const renderT = ts - 85;
   for (const e of ents.values()) {
     const px = e.x, py = e.y; const s = e.snaps;
