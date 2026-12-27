@@ -1,4 +1,4 @@
-# Eternal MU · versão 0.61
+# Eternal MU · versão 0.62
 
 MMORPG em 3D (Three.js) com servidor autoritativo em Cloudflare Workers, Durable Objects (um por mapa) e D1.
 
@@ -66,6 +66,10 @@ O painel edita taxas de XP, moedas, drops e joias, cada monstro, as chances das 
 - `migrations/`: esquema do banco
 
 Depois de alterar `client/` ou `shared/`, rode `npm run build`.
+
+## Novidades da 0.62
+
+- Escamas nos dragões, aranhas peludas, escaravelhos com carapaça, sapo com pele úmida e verrugas, golens com lascas de pedra.
 
 ## Novidades da 0.61
 

@@ -439,7 +439,7 @@ function lam(md: Mdl, col: string, glowy = false): THREE.MeshLambertMaterial {
 /** Material com brilho de luz (ouro, vidro, pedras): reflexo branco por cima da cor. */
 let matteOn = false; // 0.61: bichos foscos, sem brilho de plástico (ligado enquanto monta um monstro, pet ou montaria)
 function shiny(md: Mdl, col: string, glow = 0, opacity = 1): THREE.MeshPhongMaterial {
-  const mat = matteOn && !glow && opacity >= 1, m = new THREE.MeshPhongMaterial({ color: col, shininess: mat ? 6 : 90, specular: new THREE.Color(mat ? '#1c1a1e' : '#ffffff'), flatShading: false, transparent: opacity < 1, opacity }); if (glow) { m.emissive.set(col); m.emissiveIntensity = glow; } md.mats.push(m as any); return m;
+  const mat = matteOn && glow < .3 && opacity >= 1, m = new THREE.MeshPhongMaterial({ color: col, shininess: mat ? 6 : 90, specular: new THREE.Color(mat ? '#1c1a1e' : '#ffffff'), flatShading: false, transparent: opacity < 1, opacity }); if (glow) { m.emissive.set(col); m.emissiveIntensity = glow; } md.mats.push(m as any); return m;
 }
 /** Olhos grandes e expressivos, no estilo da gelatina: branco, íris colorida, pupila e reflexo. */
 /** Olhos de monstro (desde a 0.57, mais sombrios): órbita escura, íris amendoada brilhando, pupila em fenda e sobrancelha pesada. */
@@ -471,6 +471,41 @@ function furBody(md: Mdl, root: THREE.Object3D, mats: THREE.Material[], dens: nu
   const set = new Set(mats), list: THREE.Mesh[] = []; const ok = (o: THREE.Object3D) => { const m = o as THREE.Mesh; if (m.isMesh && set.has(m.material as THREE.Material) && (m.geometry as any).type !== 'ConeGeometry' && Math.min(m.scale.x, m.scale.y, m.scale.z) > .02) list.push(m); };
   if (deep) root.traverse(ok); else root.children.forEach(ok);
   furOn(md, list, dens, len, rootC, tipC);
+}
+/** 0.62: acabamento natural na superfície de verdade das peças (sorteia pontos nos triângulos, pelo tamanho de cada um).
+ *  'scale' escamas sobrepostas viradas para trás; 'wart' verrugas de sapo; 'rock' lascas de pedra; 'plate' placas largas de carapaça.
+ *  Sem cores, usa a cor da própria peça, mais escura e mais clara. Menos peças no gráfico baixo. */
+function skinOn(md: Mdl, list: THREE.Mesh[], kind: 'scale' | 'wart' | 'rock' | 'plate', dens: number, size: number, colA?: string, colB?: string, comb: [number, number, number] = [0, -.25, -1]) {
+  const qf = qual >= 2 ? 1 : qual >= 1 ? .55 : .3; let sd = 7177; const rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  const byParent = new Map<THREE.Object3D, THREE.Mesh[]>(); for (const m of list) { if (!m || !m.parent) continue; let l = byParent.get(m.parent); if (!l) byParent.set(m.parent, l = []); l.push(m); }
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), p = new THREE.Vector3(), n = new THREE.Vector3(), t = new THREE.Vector3(), bt = new THREE.Vector3(), cb = new THREE.Vector3(...comb).normalize();
+  const P: THREE.Vector3[] = [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector3());
+  for (const [parent, ms] of byParent) {
+    const pos: number[] = [], col: number[] = []; const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, ca: THREE.Color, cbb: THREE.Color, cc: THREE.Color) => { pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); col.push(ca.r, ca.g, ca.b, cbb.r, cbb.g, cbb.b, cc.r, cc.g, cc.b); };
+    for (const m of ms) { m.updateMatrix(); const g = m.geometry, pa = g.getAttribute('position'), ix = g.getIndex(), nt = ix ? ix.count / 3 : pa.count / 3; if (!pa || nt < 1) continue;
+      const mc = (m.material as any).color as THREE.Color | undefined, cD = colA ? new THREE.Color(colA) : (mc ? mc.clone().multiplyScalar(.7) : new THREE.Color('#333')), cL = colB ? new THREE.Color(colB) : (mc ? mc.clone().multiplyScalar(1.04) : new THREE.Color('#888'));
+      const cum: number[] = []; let tot = 0; const vtx = (k: number, v: THREE.Vector3) => v.fromBufferAttribute(pa, ix ? ix.getX(k) : k).applyMatrix4(m.matrix);
+      for (let i = 0; i < nt; i++) { vtx(i * 3, A); vtx(i * 3 + 1, B); vtx(i * 3 + 2, C); tot += e1.subVectors(B, A).cross(e2.subVectors(C, A)).length() * .5; cum.push(tot); }
+      const cnt = Math.round(dens * tot * qf);
+      for (let k = 0; k < cnt; k++) { const w = rr() * tot; let lo = 0, hi = nt - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < w) lo = mid + 1; else hi = mid; }
+        vtx(lo * 3, A); vtx(lo * 3 + 1, B); vtx(lo * 3 + 2, C); let u = rr(), v = rr(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+        p.copy(A).addScaledVector(e1.subVectors(B, A), u).addScaledVector(e2.subVectors(C, A), v); n.crossVectors(e1, e2).normalize(); if (n.y < -.6 && rr() < .75) continue;
+        t.copy(cb).addScaledVector(n, -n.dot(cb)); if (t.lengthSq() < 1e-4) t.set(1, 0, 0).addScaledVector(n, -n.x); t.normalize(); bt.crossVectors(n, t);
+        const s = size * (.75 + rr() * .5), j = rr(), c0 = cD.clone().lerp(cL, j * .5), c1 = cD.clone().lerp(cL, .5 + j * .5);
+        if (kind === 'scale' || kind === 'plate') { const wd = kind === 'plate' ? .7 : .48, lift = kind === 'plate' ? .12 : .3;
+          P[0].copy(p).addScaledVector(t, -s * .5).addScaledVector(n, -s * .05); P[1].copy(p).addScaledVector(bt, s * wd).addScaledVector(n, s * .08); P[2].copy(p).addScaledVector(t, s * .6).addScaledVector(n, s * lift); P[3].copy(p).addScaledVector(bt, -s * wd).addScaledVector(n, s * .08);
+          tri(P[0], P[1], P[2], c0, c1, c1); tri(P[0], P[2], P[3], c0, c1, c1); }
+        else { const sides = kind === 'wart' ? 3 : 4, r = s * (kind === 'wart' ? .5 : .55), h = s * (kind === 'wart' ? .45 : .32), a0 = rr() * 6.28;
+          for (let q = 0; q < sides; q++) { const an = a0 + q / sides * 6.28 + (kind === 'rock' ? (rr() - .5) * .8 : 0), rq = r * (kind === 'rock' ? .7 + rr() * .5 : 1); P[q].copy(p).addScaledVector(t, Math.cos(an) * rq).addScaledVector(bt, Math.sin(an) * rq).addScaledVector(n, -s * .08); }
+          P[5].copy(p).addScaledVector(n, h).addScaledVector(t, kind === 'rock' ? (rr() - .5) * r * .6 : 0);
+          for (let q = 0; q < sides; q++) tri(P[q], P[(q + 1) % sides], P[5], c0, c0, c1); } } }
+    if (!pos.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); md.geos.push(g);
+    const mt = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true }); (mt as any).userData.glow = 1; md.mats.push(mt); const o = new THREE.Mesh(g, mt); o.castShadow = true; o.userData.fur = true; parent.add(o); }
+}
+function skinBody(md: Mdl, root: THREE.Object3D, mats: THREE.Material[], kind: 'scale' | 'wart' | 'rock' | 'plate', dens: number, size: number, deep = true, colA?: string, colB?: string) {
+  const set = new Set(mats), list: THREE.Mesh[] = []; const ok = (o: THREE.Object3D) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.fur && set.has(m.material as THREE.Material) && (m.geometry as any).type !== 'ConeGeometry' && Math.min(m.scale.x, m.scale.y, m.scale.z) > .025) list.push(m); };
+  if (deep) root.traverse(ok); else root.children.forEach(ok);
+  skinOn(md, list, kind, dens, size, colA, colB);
 }
 const V0 = new THREE.Vector3(), V1 = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
 /** Membro em segmentos (perna de aranha, de inseto): cilindros ligando os pontos, com uma bolinha em cada junta. */
@@ -993,13 +1028,14 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       const C1 = shiny(md, gold ? '#d8a83a' : shade(c1, 22), gold ? .15 : 0), C2 = shiny(md, gold ? '#8a5a1a' : c2), GL = shiny(md, venom ? '#8dff4a' : c3 === c1 ? '#8dff4a' : c3, 1), hair = lam(md, shade(c1, -15));
       if (!sc) { // cefalotórax, cintura e abdômen grande com desenho brilhando
         mesh(md, RSPH, C1, b, 0, .3, .1, .2, .15, .22); mesh(md, RCYL, C2, b, 0, .32, -.06, .05, .08, .05, Math.PI / 2);
-        mesh(md, RSPH, C1, b, 0, .4, -.32, .32, .28, .38, -.25); mesh(md, RSPH, shiny(md, '#ffffff', 0, .25), b, .1, .56, -.28, .12, .07, .14, -.25);
+        mesh(md, RSPH, C1, b, 0, .4, -.32, .32, .28, .38, -.25); 
         for (let i = 0; i < 3; i++) mesh(md, RBOX, GL, b, 0, .64 - i * .06, -.18 - i * .13, .24 - i * .05, .03, .05, -.25 - i * .15, 0, 0); for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) mesh(md, RSPH0, GL, b, sx * (.2 - i * .02), .52 - i * .03, -.22 - i * .14, .03, .02, .03);
         mesh(md, OCT, GL, b, 0, .52, -.55, .06, .1, .04, 1.2);
         for (let i = 0; i < 10; i++) { const an = i / 10 * Math.PI * 2; mesh(md, RCONE, hair, b, Math.cos(an) * .28, .45 + Math.sin(an * 2) * .08, -.32 + Math.sin(an) * .3, .015, .08, .015, Math.sin(an) * .8, 0, -Math.cos(an) * .8); }
       } else { // carapaça abaulada com risco no meio, chifre e manchas
         mesh(md, RSPH, C2, b, 0, .26, -.08, .3, .14, .38); mesh(md, RSPH, C1, b, 0, .32, -.1, .32, .22, .4); mesh(md, RBOX, C2, b, 0, .5, -.1, .015, .04, .72);
-        mesh(md, RSPH, shiny(md, '#ffffff', 0, .3), b, .12, .48, -.06, .1, .05, .16);
+        for (const sx of [-1, 1]) for (let i = 1; i < 4; i++) mesh(md, RBOX, C2, b, sx * i * .075, .5 - i * i * .012, -.1, .012, .02, .66 - i * .08, 0, 0, sx * i * .2); // estrias da carapaça
+        for (const m of [C1, C2]) { m.shininess = 26; m.specular.set('#2a2622'); } // quitina acetinada, sem brilho de plástico
         for (const [x, z] of [[-.15, -.2], [.15, -.2], [-.12, .06], [.12, .06]]) mesh(md, RSPH, GL, b, x, .44, z, .05, .03, .06);
         mesh(md, RSPH, C1, b, 0, .3, .28, .14, .1, .1);
         if (gold) { mesh(md, TOR, shiny(md, '#ffd76a', .6), b, 0, .62, -.1, .22, .22, .22); mesh(md, RSPH, shiny(md, '#ff9a2a', .9), b, 0, .62, -.1, .14, .14, .04); }
@@ -1014,6 +1050,8 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
         const L = sc ? .62 : 1.05; limb(md, p, [[0, 0, 0], [sx * .2 * L, sc ? .1 : .2 * L, 0], [sx * .42 * L, sc ? 0 : .05, 0], [sx * .5 * L, -.3, 0]], sc ? .045 : .03, r % 2 ? C2 : C1, C2);
         mesh(md, RSPH0, C2, p, sx * .5 * L, -.31, 0, .025, .02, .025); md.legs.push(p); } });
       if (venom) for (const sx of [-1, 1]) mesh(md, RSPH, GL, hd, sx * .035, -.17, .12, .012, .02, .012);
+      if (!sc) { furBody(md, b, [C1], 300, .055, shade(c1, -35), shade(c1, 25)); for (const lg of md.legs) furBody(md, lg, [C1, C2], 260, .028, shade(c1, -30), shade(c1, 20)); } // aranha peluda (0.62)
+      else for (const lg of md.legs) skinBody(md, lg, [C1, C2], 'plate', 300, .03); // patas em gomos
       if (big && !sc) { const bone = shiny(md, '#e0d8c0'); for (let i = 0; i < 7; i++) { const an = (i - 3) * .32; mesh(md, RCONE, bone, b, Math.sin(an) * .22, .66, -.26 + Math.cos(an) * .05, .03, .18, .03, -.2, 0, -an * .8); }
         const egg = shiny(md, '#dfe6c8', .1); for (const [x, z] of [[-.26, -.5], [.24, -.52], [0, -.66], [-.14, -.7], [.16, -.7]]) mesh(md, RSPH, egg, b, x, .08, z, .08, .09, .08); }
       break;
@@ -1033,6 +1071,7 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       md.legs = [];
       for (const sx of [-1, 1]) { const fl = new THREE.Group(); fl.position.set(sx * .2, .22, .22); b.add(fl); limb(md, fl, [[0, 0, 0], [sx * .08, -.12, .06], [sx * .1, -.2, .14]], .045, S1, S2); for (const t of [-1, 0, 1]) mesh(md, RSPH0, S2, fl, sx * .1 + t * .04, -.21, .19, .025, .012, .04); md.legs.push(fl);
         const bl = new THREE.Group(); bl.position.set(sx * .26, .22, -.2); b.add(bl); limb(md, bl, [[0, 0, 0], [sx * .18, .08, .1], [sx * .2, -.12, -.18], [sx * .28, -.2, .08]], .07, S1, S2); for (const t of [-1, 0, 1]) mesh(md, RSPH0, S2, bl, sx * .3 + t * .05, -.21, .14, .03, .012, .06); md.legs.push(bl); }
+      skinBody(md, b, [S1, S2], 'wart', 420, .03); for (const m of [S1, S2, SP, BL]) { m.shininess = 38; m.specular.set('#3a3d30'); } // pele úmida com verrugas (0.62)
       md.h = .6; break;
     }
     // falls through
@@ -1075,6 +1114,7 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
         return p; });
       if (frost) for (let i = 0; i < 4; i++) mesh(md, OCT, ice, b, (i - 1.5) * .12, 1.04, -.18, .05, .14 + (i % 2) * .05, .05, -.4);
       if (lava) for (let i = 0; i < 5; i++) mesh(md, RSPH, G1, b, Math.cos(i * 1.4) * .3, .55 + i * .08, Math.sin(i * 1.4) * .2 + .05, .04, .04, .04);
+      skinBody(md, b, [R1, R2], 'rock', 55, .1); // lascas e pedrinhas soltas na rocha (0.62)
       md.h = 1.15; break;
     } else {
       md.legs = legs([[-.14, 0], [.14, 0]], .32, .19); mesh(md, BOX, M1, b, 0, .6, 0, .6, .5, .4); mesh(md, BOX, M2, b, 0, .38, 0, .44, .14, .3);
@@ -1091,6 +1131,7 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       for (let i = 0; i < 4; i++) mesh(md, BOX, M1, b, 0, .44 - i * .04, -.42 - i * .2, .2 - i * .04, .14 - i * .02, .24, .15);
       md.legs = legs([[-.14, .22], [.14, .22], [-.14, -.22], [.14, -.22]], .3, roundOn ? .14 : .09); if (roundOn) for (const lg of md.legs) mesh(md, RSPH, M2, lg, 0, -.3, .04, .09, .06, .11);
       if (!/skyserpent|icewyrm|hydraqueen/.test(key)) { const geo = new THREE.ShapeGeometry(wingShape(true)); md.geos.push(geo); const wm = new THREE.MeshLambertMaterial({ color: c2, side: THREE.DoubleSide, flatShading: true }); md.mats.push(wm); const root = new THREE.Group(); root.position.set(0, .62, .05); b.add(root); for (const s of [-1, 1]) { const p = new THREE.Group(); root.add(p); if (roundOn) { smoothWing(md, p, s, .75, true, c2, wm, 0); mergeWing(md, p, c2, c2, 0); } else { const w = new THREE.Mesh(geo, wm); w.scale.set(s * .75, .75, .75); w.castShadow = true; p.add(w); } md.wings.push(p); } }
+      if (roundOn && !/bone/.test(key)) { skinBody(md, b, [M1], 'scale', 300, .07); skinBody(md, b, [M2], 'plate', 160, .08); } // escamas e placas na barriga (0.62)
       break; }
     case 'treant': {
       md.legs = legs([[-.12, 0], [.12, 0]], .3, .14); mesh(md, CYL, M1, b, 0, .62, 0, .22, .7, .2); mesh(md, SPH, lam(md, c2), b, 0, 1.1, 0, .42, .36, .4); mesh(md, SPH, lam(md, shade(c2, 14)), b, .22, 1.2, .1, .26, .22, .26);
@@ -1414,7 +1455,7 @@ function mountModel(key: string): Mdl {
     for (let f = 0; f < 5; f++) mesh(md, RCONE, f % 2 ? GB : MN, hd, sx * (.05 + f * .03), .09 - f * .035, -.15 - f * .01, .05, .3 - f * .02, .035, -1.75 + f * .15, 0, sx * (.3 + f * .18)); }
   const sd = new THREE.Group(); sd.position.set(0, .2, -.04); md.segs[2].add(sd); mesh(md, RBOX, lam(md, '#3a1a1a'), sd, 0, 0, 0, .3, .05, .34); mesh(md, RBOX, shiny(md, '#d9a640', .3), sd, 0, .02, 0, .32, .025, .36);
   for (const sx of [-1, 1]) mesh(md, RBOX, lam(md, '#2a1010'), sd, sx * .17, -.1, 0, .02, .2, .05);
-  md.segs.forEach((g, i) => { g.rotation.y = Math.sin(-i * .55) * .12; }); md.h = 1.4; md.shadow.scale.set(.9, 1, 1.7); md.g.position.y = md.hover; matteOn = mo0; bakeModel(md); return md;
+  md.segs.forEach((g, i) => { g.rotation.y = Math.sin(-i * .55) * .12; }); md.h = 1.4; md.shadow.scale.set(.9, 1, 1.7); md.g.position.y = md.hover; const hp = hd.parent!; hp.remove(hd); skinBody(md, b, [R1], 'scale', 230, .05); skinBody(md, b, [GB], 'plate', 160, .06); hp.add(hd); matteOn = mo0; bakeModel(md); return md; // escamas no corpo, focinho liso
 }
 /** Pose de montado: pernas abertas e dobradas por cima da animação. */
 function ridePose(p: MD.Puppet) {
