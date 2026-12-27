@@ -1,4 +1,4 @@
-# Eternal MU · versão 0.51
+# Eternal MU · versão 0.52
 
 MMORPG em 3D (Three.js) com servidor autoritativo em Cloudflare Workers, Durable Objects (um por mapa) e D1.
 
@@ -66,6 +66,13 @@ O painel edita taxas de XP, moedas, drops e joias, cada monstro, as chances das 
 - `migrations/`: esquema do banco
 
 Depois de alterar `client/` ou `shared/`, rode `npm run build`.
+
+## Novidades da 0.52
+
+- Classes, monstros humanoides e NPCs com modelos 3D arredondados e animados (parado, andar, correr, atacar, cair).
+- Demais monstros com cantos arredondados e sombreado liso; árvores lisas e chão suavizado.
+- Asas com contorno curvo, penas em camadas ou ossos; itens caídos no chão em 3D.
+- Créditos: modelos e animações dos pacotes **KayKit Adventurers** e **KayKit Skeletons**, de Kay Lousberg (www.kaylousberg.com), licença CC0. As licenças ficam em `public/models/`.
 
 ## Novidades da 0.51
 
