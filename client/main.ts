@@ -86,10 +86,10 @@ type GuildInfo = { id: number; name: string; tag: string; color: number; leader:
 let guild: GuildInfo | null = null;
 let achS: AchState | null = null, achV: Record<string, number> = {}, achOff = false, achN = 0, dailyN = 0, daily: any = null;
 const achBadge = () => { const n = achN + dailyN, b = $('#achb'); b.dataset.n = n ? String(n) : ''; b.classList.toggle('glow', n > 0); $('#more').classList.toggle('dot', n > 0); };
-let myCls = CLASSES.dark_warrior, party: { m: { id: number; name: string }[]; leader: number; mode: number; me: number } | null = null, menuFor: Ent | null = null, bolts: { x: number; y: number; tx: number; ty: number; t: number; c: string }[] = [];
+let myCls = CLASSES.dark_warrior, party: { m: { id: number; name: string }[]; leader: number; mode: number; me: number } | null = null, menuFor: Ent | null = null, bolts: { x: number; y: number; tx: number; ty: number; t: number; c: string; el?: El; pw?: number }[] = [];
 let myLook: { hc: number; hs: number } = { hc: 0, hs: 0 }, Z = 2, camX = 0, camY = 0, pingTimer = 0, lastFrame = 0, reconnectTimer = 0;
 const cds: Record<number, { until: number; ms: number }> = {};
-interface Part { x: number; y: number; vx: number; vy: number; life: number; max: number; c: string; s: number; g?: number }
+interface Part { x: number; y: number; vx: number; vy: number; life: number; max: number; c: string; s: number; g?: number; z?: number; vz?: number; c2?: string; sg?: number; by?: number }
 interface Txt { x: number; y: number; s: string; c: string; t: number; big: boolean }
 let prints: { x: number; y: number; t: number }[] = [], menuOn = true, menuX = 8;
 let parts: Part[] = [], texts: Txt[] = [], rings: { x: number; y: number; r: number; t: number; max: number; c: string; tele?: boolean }[] = [], slashes: { x: number; y: number; a: number; t: number }[] = [];
@@ -191,7 +191,76 @@ function snapshot(m: any) {
   for (const f of m.fx ?? []) effect(f);
 }
 function burst(x: number, y: number, n: number, c: string, sp = 3) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = sp * (.3 + Math.random()); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1, life: 0, max: .35 + Math.random() * .35, c, s: 2 + (Math.random() * 3 | 0), g: 5 }); } }
-function faceTo(e: Ent, tx: number, ty: number) { const dx = tx - e.x, dy = ty - e.y; e.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 2 : 3) : dy > 0 ? 0 : 1; }
+
+// ---------- 0.64: efeitos por elemento (fogo, gelo, água, raio, veneno, sombra, sangue, luz, terra, vento, arcano, físico) ----------
+type El = 'fire' | 'ice' | 'water' | 'bolt' | 'poison' | 'shadow' | 'blood' | 'holy' | 'earth' | 'wind' | 'arcane' | 'phys';
+const PAL: Record<El, [string, string, string]> = { fire: ['#fff1b0', '#ffa030', '#ff2a08'], ice: ['#ffffff', '#bff4ff', '#4ab8ff'], water: ['#e8f8ff', '#7fd4ff', '#1a7cff'], bolt: ['#ffffff', '#fff6a0', '#7fd0ff'],
+  poison: ['#eaffb0', '#9dff6b', '#1e7a14'], shadow: ['#ecd4ff', '#a060ff', '#2a0858'], blood: ['#ffd8d8', '#ff3c5a', '#5a0010'], holy: ['#ffffff', '#ffe08a', '#ffa020'],
+  earth: ['#f0dcb0', '#b08858', '#4a3420'], wind: ['#ffffff', '#d8f4ff', '#7ab8d8'], arcane: ['#ffffff', '#d58cff', '#5a2aff'], phys: ['#ffffff', '#ffe3a0', '#ff8a3a'] };
+let lights: { x: number; y: number; c: string; r: number; t: number; max: number; i: number }[] = [];
+const fxQ = () => [.4, .7, 1][R3.fxQual()] ?? 1, rnd = (a: number, b: number) => a + Math.random() * (b - a);
+function flash(x: number, y: number, c: string, r = 5, i = 5, max = .35) { lights.push({ x, y, c, r, t: 0, max, i }); if (lights.length > 6) lights.shift(); }
+/** Partícula num ponto do chão (gx, gz) a uma altura h. vy negativo sobe, vz anda em profundidade, g puxa para baixo. */
+function fxp(gx: number, gz: number, h: number, o: Partial<Part>) { parts.push({ x: gx, y: gz + .3 - h, by: gz + .3, vx: 0, vy: 0, life: 0, max: .5, c: '#ffffff', s: 3, ...o }); }
+function hueEl(c?: string): El {
+  if (!c || c[0] !== '#') return 'arcane'; const n = parseInt(c.length === 4 ? c.slice(1).split('').map(x => x + x).join('') : c.slice(1, 7), 16), r = (n >> 16) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (d < .12) return mx > .8 ? 'holy' : 'shadow';
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h = (h * 60 + 360) % 360;
+  return h < 30 || h > 345 ? (h > 340 || h < 8 ? 'blood' : 'fire') : h < 44 ? 'holy' : h < 66 ? 'bolt' : h < 160 ? 'poison' : h < 200 ? 'ice' : h < 225 ? 'water' : h < 300 ? (mx < .5 ? 'shadow' : 'arcane') : 'blood';
+}
+const elOf = (f: any): El => (f.el as El) || hueEl(f.b);
+/** Raio ramificado entre dois pontos (chão + altura). */
+function lightning(ax: number, az: number, ah: number, bx: number, bz: number, bh: number, c: string, branch = true, wid = 1) {
+  const n = Math.max(6, Math.round(Math.hypot(bx - ax, bz - az, bh - ah) * 5)); let ox = 0, oz = 0, oh = 0; const pts: number[][] = [];
+  for (let j = 0; j <= n; j++) { const u = j / n, k = j === n ? 0 : 1; ox = (ox * .45 + rnd(-.28, .28)) * k; oz = (oz * .45 + rnd(-.2, .2)) * k; oh = (oh * .45 + rnd(-.22, .22)) * k;
+    const x = ax + (bx - ax) * u + ox, z = az + (bz - az) * u + oz, h = Math.max(.05, ah + (bh - ah) * u + oh); pts.push([x, z, h]);
+    fxp(x, z, h, { max: .22, c: '#ffffff', s: 4 * wid }); if (j % 2 === 0) fxp(x, z, h, { max: .3, c, c2: PAL.bolt[2], s: 9 * wid }); }
+  if (branch) for (let b = 0; b < 2; b++) { const [x, z, h] = pts[1 + Math.floor(Math.random() * (n - 2))]; lightning(x, z, h, x + rnd(-1, 1), z + rnd(-.8, .8), Math.max(.05, h - rnd(.4, 1.2)), c, false, .6); }
+}
+/** Impacto de um elemento num ponto do chão, com raio r e força pw. */
+function impact(el: El, x: number, y: number, r = 1.2, pw = 1) {
+  const [c0, c1, c2] = PAL[el], q = fxQ() * pw, N = (k: number) => Math.max(2, Math.round(k * q)), rad = (v: number) => { const a = Math.random() * 6.283, m = rnd(.4, 1) * v; return [Math.cos(a) * m, Math.sin(a) * m]; };
+  const disk = (f: number) => { const a = Math.random() * 6.283, m = Math.sqrt(Math.random()) * r * f; return [x + Math.cos(a) * m, y + Math.sin(a) * m * .8]; };
+  rings.push({ x, y, r, t: 0, max: .4, c: c1 });
+  switch (el) {
+    case 'fire': flash(x, y, c1, r * 3 + 2, 6 * pw); for (let i = 0; i < N(26); i++) { const [px, pz] = disk(.7); fxp(px, pz, .1, { vx: rnd(-.4, .4), vz: rnd(-.3, .3), vy: -rnd(1.2, 3.2), max: rnd(.45, .8), c: c0, c2, s: rnd(6, 10), sg: .2 }); }
+      for (let i = 0; i < N(16); i++) { const [vx, vz] = rad(2.6); fxp(x, y, .3, { vx, vz, vy: -rnd(2, 4.5), g: 3, max: rnd(.8, 1.3), c: '#ffd27a', c2: '#ff4010', s: rnd(2, 3) }); } break;
+    case 'ice': flash(x, y, c1, r * 3 + 2, 4 * pw); for (let i = 0; i < N(20); i++) { const [vx, vz] = rad(3.6); fxp(x, y, .4, { vx, vz, vy: -rnd(1.5, 3.2), g: 7, max: rnd(.5, .8), c: c0, c2, s: rnd(3, 4.5) }); }
+      for (let i = 0; i < N(6); i++) { const [px, pz] = disk(.8), hh = rnd(.4, .9); for (let k = 0; k < 5; k++) fxp(px, pz, hh * k / 4, { max: .75, c: c0, c2, s: 6 - k }); }
+      for (let i = 0; i < N(10); i++) { const [px, pz] = disk(.9); fxp(px, pz, .2, { vx: rnd(-.3, .3), vz: rnd(-.3, .3), vy: -.2, max: 1.1, c: '#3a6a80', c2: '#081820', s: rnd(14, 20), sg: 1.6 }); } break;
+    case 'water': flash(x, y, c1, r * 2 + 2, 3 * pw); for (let i = 0; i < N(26); i++) { const [vx, vz] = rad(2.8); fxp(x, y, .1, { vx, vz, vy: -rnd(2.5, 4.2), g: 9, max: rnd(.6, .9), c: c0, c2, s: rnd(3, 4.5) }); }
+      for (let i = 0; i < N(10); i++) fxp(x + rnd(-.2, .2), y, .1, { vx: rnd(-.5, .5), vz: rnd(-.4, .4), vy: -rnd(3.5, 5.5), g: 9, max: .9, c: c1, c2, s: 5 }); rings.push({ x, y, r: r * .6, t: 0, max: .55, c: c0 }); break;
+    case 'bolt': flash(x, y, '#e8f6ff', r * 3 + 3, 9 * pw, .22); for (let k = 0; k < (q > .6 ? 2 : 1); k++) lightning(x + rnd(-.6, .6), y + rnd(-.4, .4), 6, x + rnd(-.2, .2), y, .05, c1);
+      for (let i = 0; i < N(18); i++) { const [vx, vz] = rad(4.2); fxp(x, y, .2, { vx, vz, vy: -rnd(1, 3), g: 6, max: rnd(.3, .5), c: '#ffffff', c2: c1, s: 2.5 }); } break;
+    case 'poison': for (let i = 0; i < N(18); i++) { const [px, pz] = disk(.7); fxp(px, pz, .05, { vx: rnd(-.2, .2), vz: rnd(-.2, .2), vy: -rnd(.5, 1.3), max: rnd(1, 1.5), c: c0, c2, s: rnd(4, 7), sg: 1.4 }); }
+      for (let i = 0; i < N(8); i++) { const [px, pz] = disk(.9); fxp(px, pz, .15, { vy: -.15, max: 1.2, c: '#1a4a10', c2: '#041002', s: rnd(16, 22), sg: 1.8 }); } break;
+    case 'shadow': case 'blood': for (let i = 0; i < N(22); i++) { const a = Math.random() * 6.283, R = r * rnd(.7, 1.1), px = x + Math.cos(a) * R, pz = y + Math.sin(a) * R * .8;
+        fxp(px, pz, rnd(.1, .5), { vx: -Math.cos(a) * R * 1.6 - Math.sin(a) * 1.2, vz: -Math.sin(a) * R * 1.3 + Math.cos(a) * 1, vy: -rnd(.3, 1), max: .6, c: c0, c2, s: rnd(4, 6), sg: .3 }); }
+      for (let i = 0; i < N(10); i++) fxp(x + rnd(-.3, .3), y, .2, { vy: -rnd(1, 2.4), max: .8, c: c1, c2, s: rnd(5, 8), sg: .4 });
+      if (el === 'blood') for (let i = 0; i < N(12); i++) { const [vx, vz] = rad(2.2); fxp(x, y, .4, { vx, vz, vy: -rnd(1.5, 3), g: 9, max: .7, c: c1, c2, s: 3 }); } break;
+    case 'holy': flash(x, y, '#fff0c0', r * 3 + 2, 6 * pw); for (let i = 0; i < N(30); i++) fxp(x + rnd(-.45, .45), y + rnd(-.3, .3), rnd(0, .4), { vy: -rnd(4, 7.5), max: rnd(.5, .8), c: c0, c2, s: rnd(3, 5), sg: .4 });
+      for (let i = 0; i < N(16); i++) { const [px, pz] = disk(1); fxp(px, pz, rnd(.2, 1.4), { vy: -.5, max: rnd(.7, 1.1), c: c0, c2: c1, s: 2 }); } break;
+    case 'earth': for (let i = 0; i < N(14); i++) { const [vx, vz] = rad(3); fxp(x, y, .1, { vx, vz, vy: -rnd(3, 5.5), g: 11, max: rnd(.7, 1), c: c0, c2, s: rnd(5, 8) }); }
+      for (let i = 0; i < N(12); i++) { const [px, pz] = disk(1); fxp(px, pz, .1, { vx: (px - x) * .8, vz: (pz - y) * .8, vy: -.25, max: 1.1, c: '#5a4430', c2: '#120a04', s: rnd(12, 18), sg: 1.8 }); } shakeUntil = performance.now() + 250; shakeAmp = Math.max(shakeAmp, 2.5); break;
+    case 'wind': for (let i = 0; i < N(26); i++) { const a = Math.random() * 6.283, R = r * rnd(.3, 1); fxp(x + Math.cos(a) * R, y + Math.sin(a) * R * .8, rnd(.05, .6), { vx: -Math.sin(a) * 4, vz: Math.cos(a) * 3, vy: -rnd(.6, 2), max: .55, c: c0, c2, s: rnd(2, 3.5) }); } break;
+    case 'arcane': flash(x, y, c1, r * 2 + 2, 4 * pw); for (let i = 0; i < N(20); i++) { const a = Math.random() * 6.283, R = r; fxp(x + Math.cos(a) * R, y + Math.sin(a) * R * .8, .2, { vx: -Math.cos(a) * R * 2, vz: -Math.sin(a) * R * 1.6, vy: -rnd(.8, 2), max: .5, c: c0, c2, s: rnd(3, 5) }); }
+      for (let i = 0; i < N(10); i++) { const [vx, vz] = rad(1.5); fxp(x, y, rnd(.3, 1), { vx, vz, vy: -.4, max: .8, c: c1, c2, s: 2.5 }); } break;
+    default: for (let i = 0; i < N(16); i++) { const [vx, vz] = rad(4); fxp(x, y, .5, { vx, vz, vy: -rnd(1, 3), g: 8, max: rnd(.25, .45), c: c0, c2: c1, s: rnd(2, 3) }); }
+  }
+}
+/** Rastro de um projétil do elemento, num ponto (chamado a cada quadro). */
+function trail(el: El, x: number, y: number, h = .8) {
+  const [c0, c1, c2] = PAL[el], q = fxQ(); if (Math.random() > q + .2) return;
+  switch (el) {
+    case 'fire': fxp(x, y, h, { vx: rnd(-.3, .3), vy: -rnd(.6, 1.4), max: .4, c: c0, c2, s: rnd(5, 8), sg: .2 }); fxp(x, y, h, { vx: rnd(-1, 1), vz: rnd(-1, 1), vy: -rnd(.5, 1.5), g: 2, max: .7, c: '#ffd27a', c2: '#ff4010', s: 2 }); break;
+    case 'ice': case 'water': fxp(x, y, h, { vx: rnd(-.4, .4), vy: rnd(-.2, .4), g: 3, max: .45, c: c0, c2, s: rnd(3, 4) }); break;
+    case 'bolt': fxp(x + rnd(-.15, .15), y, h + rnd(-.15, .15), { max: .12, c: '#ffffff', s: 4 }); fxp(x, y, h, { vx: rnd(-2, 2), vz: rnd(-1.5, 1.5), vy: rnd(-1, 1), max: .2, c: c1, s: 2 }); break;
+    case 'poison': fxp(x, y, h, { vy: .6, g: 4, max: .5, c: c1, c2, s: 3 }); break;
+    case 'shadow': case 'blood': case 'arcane': fxp(x, y, h, { vx: rnd(-.5, .5), vz: rnd(-.5, .5), vy: -rnd(.2, .8), max: .45, c: c1, c2, s: rnd(4, 6), sg: .3 }); break;
+    case 'holy': fxp(x, y, h, { vy: -.6, max: .5, c: c0, c2: c1, s: 3 }); break;
+    default: fxp(x, y, h, { vx: rnd(-.7, .7), vy: rnd(-.7, .7), max: .28, c: c0, c2: c1, s: 3 });
+  }
+}function faceTo(e: Ent, tx: number, ty: number) { const dx = tx - e.x, dy = ty - e.y; e.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 2 : 3) : dy > 0 ? 0 : 1; }
 /** Tipo de voz de cada monstro, para o som de morte e o rosnado. */
 let growlAt = 0;
 function voiceOf(mob?: string): string | undefined {
@@ -208,17 +277,17 @@ function effect(f: any) {
   switch (f.k) {
     case 'hit': if (e) e.flash = now + 90; if (f.id === you && f.v > 0) { shakeUntil = now + 160; shakeAmp = Math.min(7, 2.5 + f.v / Math.max(1, me?.maxHp ?? 1) * 40); } else if (f.c && f.id === target) { shakeUntil = Math.max(shakeUntil, now + 110); shakeAmp = Math.max(shakeAmp * (now < shakeUntil ? 1 : 0), 2); } texts.push({ x: f.x, y: f.y, s: String(f.v), c: f.p ? '#ff7070' : f.c ? '#ffd24a' : '#fff', t: 0, big: !!f.c }); burst(f.x, f.y - .4, f.c ? 12 : 6, f.p ? '#e0425a' : '#bdf0ff'); if (f.id === target || f.p) sfx('hit', { crit: !!f.c, you: !!f.p }); break;
     case 'miss': texts.push({ x: f.x, y: f.y, s: 'Esquiva', c: '#b9e6ff', t: 0, big: false }); break;
-    case 'swing': if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 220; if (f.b) bolts.push({ x: e.x, y: e.y, tx: f.tx, ty: f.ty, t: 0, c: f.b }); else slashes.push({ x: e.x, y: e.y, a: Math.atan2(f.ty - e.y, f.tx - e.x), t: 0 }); } break;
-    case 'bolt': if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 240; } bolts.push({ x: f.x, y: f.y, tx: f.tx, ty: f.ty, t: 0, c: f.b }); sfx('bolt'); break;
-    case 'boom': rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .3, c: f.b }); burst(f.x, f.y, 26, f.b, 6); break;
-    case 'curse': rings.push({ x: f.x, y: f.y, r: 1.3, t: 0, max: .6, c: f.b }); burst(f.x, f.y - .4, 16, f.b, 2); sfx('curse'); break;
+    case 'swing': if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 220; if (f.b) bolts.push({ x: e.x, y: e.y, tx: f.tx, ty: f.ty, t: 0, c: f.b, el: hueEl(f.b), pw: .25 }); else slashes.push({ x: e.x, y: e.y, a: Math.atan2(f.ty - e.y, f.tx - e.x), t: 0 }); } break;
+    case 'bolt': { if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 240; } const el = elOf(f); if (el === 'bolt') { lightning(f.x, f.y, 1, f.tx, f.ty, .9, PAL.bolt[1]); impact('bolt', f.tx, f.ty, .7, .5); sfx('zap'); } else { bolts.push({ x: f.x, y: f.y, tx: f.tx, ty: f.ty, t: 0, c: f.b, el }); sfx('bolt'); } break; }
+    case 'boom': impact(elOf(f), f.x, f.y, f.r, 1); break;
+    case 'curse': impact(f.el ?? 'shadow', f.x, f.y, 1.2, .8); sfx('curse'); break;
     case 'summon': rings.push({ x: f.x, y: f.y, r: 1.6, t: 0, max: .45, c: '#c9a4ff' }); burst(f.x, f.y, 22, '#c9a4ff', 4); sfx('summon'); break;
     case 'bite': if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 220; const v = voiceOf(e.info?.mob); if ((v === 'beast' || v === 'demon') && now > growlAt && Math.hypot(e.x - (ents.get(you)?.x ?? 0), e.y - (ents.get(you)?.y ?? 0)) < 7) { growlAt = now + 4000 + Math.random() * 3000; sfx('growl'); } } break;
-    case 'meteor': { if (e) e.atkUntil = now + 300; sfx('meteor'); const N = 10; for (let k = 0; k <= N; k++) setTimeout(() => { if (!running) return; const u = k / N, x = f.x + 2.2 * (1 - u), y = f.y - 7 * (1 - u); for (let i = 0; i < 4; i++) parts.push({ x: x + (Math.random() - .5) * .5, y: y + (Math.random() - .5) * .5, vx: (Math.random() - .5) * .6, vy: -.4, life: 0, max: .45, c: i ? f.b : '#fff6d0', s: i ? 4 : 6 }); if (k === N) { rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .45, c: f.b }, { x: f.x, y: f.y, r: f.r * .6, t: 0, max: .3, c: '#ffffff' }); burst(f.x, f.y, 40, f.b, 7); if (Math.hypot(f.x - (ents.get(you)?.x ?? 0), f.y - (ents.get(you)?.y ?? 0)) < 12) { shakeUntil = now + 700; shakeAmp = 4; } } }, k * 50); break; }
+    case 'meteor': { if (e) e.atkUntil = now + 300; sfx('meteor'); const N = 10; for (let k = 0; k <= N; k++) setTimeout(() => { if (!running) return; const u = k / N, x = f.x + 2.2 * (1 - u), y = f.y - 7 * (1 - u); for (let i = 0; i < 4; i++) parts.push({ x: x + (Math.random() - .5) * .5, y: y + (Math.random() - .5) * .5, vx: (Math.random() - .5) * .6, vy: -.4, life: 0, max: .45, c: i ? f.b : '#fff6d0', s: i ? 4 : 6 }); if (k === N) { rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .45, c: f.b }, { x: f.x, y: f.y, r: f.r * .6, t: 0, max: .3, c: '#ffffff' }); impact(elOf(f), f.x, f.y, f.r, 1.3); if (Math.hypot(f.x - (ents.get(you)?.x ?? 0), f.y - (ents.get(you)?.y ?? 0)) < 12) { shakeUntil = now + 700; shakeAmp = 4; } } }, k * 50); break; }
     case 'pnova': { if (e) e.atkUntil = now + f.d; sfx('charge', { d: f.d }); const N = Math.round(f.d / 40); for (let k = 0; k < N; k++) setTimeout(() => { if (!running) return; const c = ents.get(f.id) ?? f, u = k / N; for (let i = 0; i < 4; i++) { const an = Math.random() * 6.283, R = f.r * (1 - u) + .4; parts.push({ x: c.x + Math.cos(an) * R, y: c.y + Math.sin(an) * R * .7 - .4, vx: -Math.cos(an) * R * 2, vy: -Math.sin(an) * R * 1.4, life: 0, max: .35, c: i % 2 ? f.b : '#ffffff', s: 3 }); } }, k * 40); setTimeout(() => { if (running) sfx('boom'); }, f.d); break; }
     case 'twister': { if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 300; } sfx('twister', { d: f.d }); const N = Math.round(f.d / 35); for (let k = 0; k <= N; k++) setTimeout(() => { if (!running) return; const u = k / N, x = f.x + (f.tx - f.x) * u, y = f.y + (f.ty - f.y) * u; for (let i = 0; i < 6; i++) { const h = Math.random() * 1.8, an = k * .9 + i * 1.05, R = .25 + h * .45; parts.push({ x: x + Math.cos(an) * R, y: y - h + Math.sin(an) * R * .3, vx: -Math.sin(an) * 2.4, vy: -.8, life: 0, max: .32, c: i % 3 ? f.b : '#ffffff', s: i % 3 ? 3 : 4 }); } }, k * 35); break; }
     case 'tele': { for (const [x, y] of [[f.fx, f.fy], [f.x, f.y]]) { rings.push({ x, y, r: 1.2, t: 0, max: .35, c: f.b }); burst(x, y - .5, 22, f.b, 4); } const me2 = ents.get(f.id); if (me2) { me2.x = f.x; me2.y = f.y; me2.snaps = []; if (f.id === you) pred = null; } sfx('teleport'); break; }
-    case 'spin': if (e) e.atkUntil = now + 300; rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .35, c: '#ffe08a' }); burst(f.x, f.y, 26, '#ffd76a', 6); sfx('spin'); break;
+    case 'spin': { if (e) e.atkUntil = now + 300; const el = elOf(f), C = PAL[el]; rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .35, c: C[1] }); for (let i = 0, n = Math.round(30 * fxQ()); i < n; i++) { const a = i / n * 6.283, R = f.r * rnd(.6, 1); fxp(f.x + Math.cos(a) * R, f.y + Math.sin(a) * R * .8, rnd(.3, 1), { vx: -Math.sin(a) * 5, vz: Math.cos(a) * 4, vy: -rnd(.3, 1.2), max: .4, c: C[0], c2: C[2], s: rnd(3, 5), sg: .4 }); } if (el !== 'phys' && el !== 'wind') impact(el, f.x, f.y, f.r, .6); sfx('spin'); break; }
     case 'dash': for (let i = 0; i < 14; i++) { const u = i / 14; parts.push({ x: f.fx + (f.x - f.fx) * u, y: f.fy + (f.y - f.fy) * u, vx: 0, vy: 0, life: 0, max: .4, c: '#ffcf6a', s: 5 }); } sfx('dash'); break;
     case 'die': burst(f.x, f.y - .3, 26, '#d8f4ff', 5); sfx('mobdie', { kind: voiceOf(e?.info?.mob), you: e ? Math.hypot(e.x - (ents.get(you)?.x ?? 0), e.y - (ents.get(you)?.y ?? 0)) < 8 : false }); break;
     case 'lvl': for (let i = 0; i < 70; i++) { const an = Math.random() * 6.283, r0 = Math.random() * .7; parts.push({ x: f.x + Math.cos(an) * r0, y: f.y + Math.sin(an) * r0 * .5, vx: Math.cos(an) * .6, vy: -3 - Math.random() * 4, life: 0, max: 1.1, c: i % 3 ? '#ffe08a' : '#ffffff', s: i % 4 ? 3 : 5 }); } rings.push({ x: f.x, y: f.y, r: 2.6, t: 0, max: .9, c: '#ffd76a' }, { x: f.x, y: f.y, r: 1.6, t: 0, max: .6, c: '#fff2b0' }); if (f.id === you) texts.push({ x: f.x, y: f.y - 1.6, s: 'LEVEL UP!', c: '#ffd76a', t: 0, big: true }); break;
@@ -226,32 +295,36 @@ function effect(f: any) {
       const N = Math.round(f.d / 45); for (let k = 0; k < N; k++) setTimeout(() => { if (!running) return; const c = ents.get(f.id) ?? f, u = k / N;
         for (let i = 0; i < 5; i++) { const an = u * 14 + i * 1.2566, R = f.r * (.3 + .7 * Math.abs(Math.sin(u * 6.28 + i))); parts.push({ x: c.x + Math.cos(an) * R, y: c.y + Math.sin(an) * R * .75, vx: -Math.sin(an) * 2.5, vy: Math.cos(an) * 1.8 - .8, life: 0, max: .4, c: i % 2 ? f.b : '#eefaff', s: i % 2 ? 4 : 3 }); } }, k * 45); break; }
     case 'cone': { if (e) { faceTo(e, f.x + Math.cos(f.a), f.y + Math.sin(f.a)); e.atkUntil = now + 300; } for (const o of [-.45, 0, .45]) slashes.push({ x: f.x, y: f.y, a: f.a + o, t: 0 });
-      for (let i = 0; i <= 22; i++) { const an = f.a - f.w + i / 22 * f.w * 2, R = f.r * (.45 + Math.random() * .55); parts.push({ x: f.x + Math.cos(an) * R, y: f.y + Math.sin(an) * R, vx: Math.cos(an) * 3.5, vy: Math.sin(an) * 3.5, life: 0, max: .35, c: i % 3 ? f.b : '#ffffff', s: 3 }); } sfx('slash'); break; }
-    case 'wave': { if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 260; } sfx('wave');
+      { const el = elOf(f), C = PAL[el], n = Math.round(34 * fxQ()); for (let i = 0; i <= n; i++) { const an = f.a - f.w + i / n * f.w * 2, R = f.r * rnd(.35, 1), sp = el === 'fire' ? 2 : 4;
+        fxp(f.x + Math.cos(an) * R * .4, f.y + Math.sin(an) * R * .4, rnd(.4, 1), { vx: Math.cos(an) * sp * R, vz: Math.sin(an) * sp * R * .8, vy: el === 'fire' ? -rnd(1, 2.2) : rnd(-.6, .6), max: rnd(.3, .5), c: C[0], c2: C[2], s: el === 'fire' ? rnd(5, 8) : rnd(2.5, 4), sg: el === 'fire' ? .3 : 1 }); }
+        if (el !== 'phys') { flash(f.x + Math.cos(f.a) * f.r * .6, f.y + Math.sin(f.a) * f.r * .6, C[1], f.r * 2 + 2, 4); for (let k = 1; k <= 2; k++) impact(el, f.x + Math.cos(f.a) * f.r * .45 * k, f.y + Math.sin(f.a) * f.r * .45 * k, .7, .35); } }
+      sfx('slash'); break; }
+    case 'wave': { if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 260; } sfx('wave'); const el = elOf(f), C = PAL[el];
       for (let k = 0; k <= 12; k++) setTimeout(() => { if (!running) return; const u = k / 12, x = f.x + (f.tx - f.x) * u, y = f.y + (f.ty - f.y) * u;
-        for (let i = 0; i < 5; i++) parts.push({ x: x + (Math.random() - .5) * .5, y: y + (Math.random() - .5) * .5, vx: (Math.random() - .5), vy: -.6 - Math.random(), life: 0, max: .45, c: i ? f.b : '#ffffff', s: i ? 3 : 5 });
-        if (k === 12) burst(x, y, 14, f.b, 4); }, k * 22); break; }
-    case 'chain': { if (e && f.pts.length > 1) { faceTo(e, f.pts[1][0], f.pts[1][1]); e.atkUntil = now + 260; } sfx('zap');
-      for (let i = 0; i + 1 < f.pts.length; i++) setTimeout(() => { if (!running) return; const [ax, ay] = f.pts[i], [bx, by] = f.pts[i + 1], n = Math.max(4, Math.round(Math.hypot(bx - ax, by - ay) * 5));
-        for (let j = 0; j <= n; j++) { const u = j / n; parts.push({ x: ax + (bx - ax) * u, y: ay + (by - ay) * u, vx: 0, vy: 0, life: 0, max: .55, c: j % 2 ? f.b : '#2a1838', s: j % 2 ? 4 : 3 }); }
-        rings.push({ x: bx, y: by, r: .9, t: 0, max: .5, c: f.b }); burst(bx, by - .3, 8, f.b, 2); }, i * 90); break; }
-    case 'mzap': { // 0.63: Fúria do Trovão da Fenrir: raios em zigue-zague até cada monstro em volta
-      if (e) e.atkUntil = now + 300; const c = ents.get(f.id) ?? f; rings.push({ x: c.x, y: c.y, r: f.r, t: 0, max: .35, c: f.b }, { x: c.x, y: c.y, r: 1.2, t: 0, max: .25, c: '#ffffff' }); burst(c.x, c.y - .5, 20, f.b, 5); sfx('zap'); setTimeout(() => { if (running) sfx('zap'); }, 120);
-      for (const [tx, ty] of f.ts as number[][]) { const n = Math.max(5, Math.round(Math.hypot(tx - c.x, ty - c.y) * 4)), px = -(ty - c.y), py = tx - c.x, L = Math.hypot(px, py) || 1; let off = 0;
-        for (let j = 0; j <= n; j++) { const u = j / n; off = j === n ? 0 : off * .4 + (Math.random() - .5) * .55; const x = c.x + (tx - c.x) * u + px / L * off, y = c.y - .9 * (1 - u) + (ty - c.y) * u + py / L * off - .3 * u;
-          parts.push({ x, y, vx: 0, vy: 0, life: 0, max: .3, c: j % 3 ? f.b : '#ffffff', s: j % 3 ? 4 : 5 }); }
-        rings.push({ x: tx, y: ty, r: .8, t: 0, max: .3, c: f.b }); burst(tx, ty - .4, 10, '#e8f8ff', 3); }
+        if (el === 'bolt' && k % 4 === 0 && k) lightning(f.x + (f.tx - f.x) * (k - 4) / 12, f.y + (f.ty - f.y) * (k - 4) / 12, .9, x, y, .9, C[1], false);
+        for (let i = 0; i < 3; i++) trail(el, x + rnd(-.25, .25), y + rnd(-.2, .2), rnd(.5, 1.1)); fxp(x, y, .8, { max: .3, c: C[0], c2: C[1], s: 9, sg: .3 });
+        if (k === 12) impact(el, x, y, 1, .6); }, k * 22); break; }
+    case 'chain': { if (e && f.pts.length > 1) { faceTo(e, f.pts[1][0], f.pts[1][1]); e.atkUntil = now + 260; } sfx('zap'); const el = elOf(f);
+      for (let i = 0; i + 1 < f.pts.length; i++) setTimeout(() => { if (!running) return; const [ax, ay] = f.pts[i], [bx, by] = f.pts[i + 1];
+        if (el === 'bolt') { lightning(ax, ay, .9, bx, by, .8, f.b); impact('bolt', bx, by, .6, .35); }
+        else { const n = Math.max(4, Math.round(Math.hypot(bx - ax, by - ay) * 6)); for (let j = 0; j <= n; j++) { const u = j / n; fxp(ax + (bx - ax) * u, ay + (by - ay) * u, .8, { max: .55, c: j % 2 ? f.b : PAL[el][2], c2: PAL[el][2], s: j % 2 ? 5 : 3 }); } impact(el, bx, by, .7, .45); } }, i * 90); break; }
+    case 'mzap': { // 0.63/0.64: Fúria do Trovão da Fenrir: raios ramificados até cada monstro em volta
+      if (e) e.atkUntil = now + 300; const c = ents.get(f.id) ?? f; rings.push({ x: c.x, y: c.y, r: f.r, t: 0, max: .35, c: f.b }, { x: c.x, y: c.y, r: 1.2, t: 0, max: .25, c: '#ffffff' }); flash(c.x, c.y, '#d8f0ff', 8, 10, .3);
+      for (let i = 0, n = Math.round(24 * fxQ()); i < n; i++) { const a = Math.random() * 6.283; fxp(c.x, c.y, 1, { vx: Math.cos(a) * rnd(2, 5), vz: Math.sin(a) * rnd(1.5, 4), vy: -rnd(-1, 2), g: 4, max: .4, c: '#ffffff', c2: f.b, s: 2.5 }); }
+      sfx('zap'); setTimeout(() => { if (running) sfx('zap'); }, 120);
+      for (const [tx, ty] of f.ts as number[][]) { lightning(c.x, c.y, 1.2, tx, ty, .7, f.b); impact('bolt', tx, ty, .6, .3); }
       break; }
-    case 'mfire': { // 0.63: Redemoinho de Fogo do dragão: anel de fogo que se abre em volta
-      if (e) e.atkUntil = now + 300; sfx(f.n ? 'boom' : 'roar'); rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .5, c: f.b });
-      for (let k = 0; k <= 10; k++) setTimeout(() => { if (!running) return; const c = ents.get(f.id) ?? f, R = .5 + (f.r - .5) * k / 10;
-        for (let i = 0; i < 16; i++) { const an = i / 16 * 6.283 + k * .35 + (f.n ? .2 : 0); parts.push({ x: c.x + Math.cos(an) * R, y: c.y + Math.sin(an) * R * .75 - .2, vx: -Math.sin(an) * 1.6 + Math.cos(an) * .8, vy: -1.4 - Math.random() * 1.6, life: 0, max: .5, c: i % 3 === 0 ? '#ffe08a' : i % 3 === 1 ? f.b : '#c8201a', s: i % 2 ? 4 : 5 }); } }, k * 35);
+    case 'mfire': { // 0.63/0.64: Redemoinho de Fogo do dragão: anel de chamas que se abre em volta
+      if (e) e.atkUntil = now + 300; sfx(f.n ? 'boom' : 'roar'); rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .5, c: f.b }); flash(f.x, f.y, '#ff8a3a', f.r * 3, 8, .5);
+      for (let k = 0; k <= 10; k++) setTimeout(() => { if (!running) return; const c = ents.get(f.id) ?? f, R = .5 + (f.r - .5) * k / 10, n = Math.round(18 * fxQ());
+        for (let i = 0; i < n; i++) { const an = i / n * 6.283 + k * .35 + (f.n ? .2 : 0); fxp(c.x + Math.cos(an) * R, c.y + Math.sin(an) * R * .8, .1, { vx: -Math.sin(an) * 1.6, vz: Math.cos(an) * 1.2, vy: -rnd(1.4, 3), max: rnd(.4, .6), c: PAL.fire[0], c2: PAL.fire[2], s: rnd(6, 9), sg: .25 }); } }, k * 35);
+      setTimeout(() => { if (running) impact('fire', f.x, f.y, f.r * .5, .6); }, 360);
       break; }
-    case 'buff': rings.push({ x: f.x, y: f.y, r: 1.8, t: 0, max: .5, c: f.b }); burst(f.x, f.y - .4, 24, f.b, 3); sfx('buff'); break;
+    case 'buff': { const el = elOf(f), C = PAL[el]; rings.push({ x: f.x, y: f.y, r: 1.8, t: 0, max: .5, c: f.b }); for (let i = 0, n = Math.round(34 * fxQ()); i < n; i++) { const a = Math.random() * 6.283, R = rnd(.3, .9); fxp(f.x + Math.cos(a) * R, f.y + Math.sin(a) * R * .7, rnd(0, .3), { vx: -Math.sin(a) * .8, vz: Math.cos(a) * .6, vy: -rnd(2, 4), max: rnd(.6, 1), c: C[0], c2: f.b, s: rnd(2.5, 4) }); } flash(f.x, f.y, f.b, 4, 3); sfx('buff'); break; }
     case 'up': if (f.ok) { for (let i = 0; i < 40; i++) parts.push({ x: f.x + (Math.random() - .5), y: f.y, vx: 0, vy: -3 - Math.random() * 3, life: 0, max: .8, c: '#ffe08a', s: 3 }); sfx('success'); } else { burst(f.x, f.y - .4, 20, '#8a7a9a', 3); sfx('fail'); } break;
     case 'loot': { texts.push({ x: f.x, y: f.y - .4, s: `Coleta ×${f.n}`, c: '#ffe08a', t: 0, big: false }); burst(f.x, f.y - .3, 8, '#ffe08a', 2); sfx('pickup', { n: f.n }); break; }
-    case 'heal': burst(f.x, f.y - .4, 10, '#7dffa1', 2); sfx('heal'); break;
-    case 'nova': rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: f.d / 1000, c: f.b ?? '#7fe3ff', tele: true }); sfx('charge', { d: f.d }); setTimeout(() => { if (running) { rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .4, c: f.b ?? '#d9f7ff' }); burst(f.x, f.y, 70, f.b ?? '#bdf0ff', 12); sfx('boom'); } }, f.d); break;
+    case 'heal': for (let i = 0, n = Math.round(20 * fxQ()); i < n; i++) fxp(f.x + rnd(-.5, .5), f.y + rnd(-.3, .3), rnd(0, .6), { vy: -rnd(1.2, 2.4), max: rnd(.7, 1.1), c: '#ffffff', c2: '#7dffa1', s: rnd(2.5, 4) }); rings.push({ x: f.x, y: f.y, r: 1, t: 0, max: .5, c: '#7dffa1' }); sfx('heal'); break;
+    case 'nova': rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: f.d / 1000, c: f.b ?? '#7fe3ff', tele: true }); sfx('charge', { d: f.d }); setTimeout(() => { if (running) { rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .4, c: f.b ?? '#d9f7ff' }); impact(elOf(f), f.x, f.y, f.r, 1.4); sfx('boom'); } }, f.d); break;
   }
 }
 function updateHud() {
@@ -854,7 +927,7 @@ function frame(ts: number) {
   }
   const W = canvas.width, H = canvas.height, sh = ts < shakeUntil ? shakeAmp * (shakeUntil - ts) / 160 / 32 : 0;
   if (chunkMap !== map.id) buildRows(map);
-  if (R3.mapId() !== map.id) { mapCard(map); setScene(map.id, map.safe); R3.clearEnts(); const mm = map; R3.buildMap(mm, (cx, cy) => bakeChunk(mm, cx, cy), n => npcLooks[n.look]); }
+  if (R3.mapId() !== map.id) { if (R3.mapId()) sfx('teleport'); mapCard(map); setScene(map.id, map.safe); R3.clearEnts(); const mm = map; R3.buildMap(mm, (cx, cy) => bakeChunk(mm, cx, cy), n => npcLooks[n.look]); }
   R3.placeCam(camX, camY, (Math.random() - .5) * sh, (Math.random() - .5) * sh);
   if (a) {
     if (holdAtk && !target) { const w = toWorld(curX, curY), m = mobAt(w.x, w.y) ?? nearestMob(7); if (m) attack(m); }
@@ -865,12 +938,21 @@ function frame(ts: number) {
   const x0 = Math.max(0, Math.floor(camX - 14)), x1 = Math.min(map.w - 1, Math.ceil(camX + 14)), y0 = Math.max(0, Math.floor(camY - 10)), y1 = Math.min(map.h - 1, Math.ceil(camY + 10));
   prints = prints.filter(p => (p.t += dt) < 9); ghosts = [];
   if (marker) { marker.t += dt; if (marker.t > .5) marker = null; }
-  for (const p of map.portals) if (Math.random() < .4) parts.push({ x: p.x + (Math.random() - .5) * 1.2, y: p.y, vx: 0, vy: -2.2, life: 0, max: .7, c: '#c9a4ff', s: 3 });
+  for (const p of map.portals) { const th = R3.portalTheme(p.to), [pc, pc2] = R3.PORTAL_COL[th]; if (Math.random() < .5 * fxQ() + .2) { const a = Math.random() * 6.283, R = rnd(.3, 1.05); // 0.64: redemoinho na cor do destino
+      fxp(p.x + Math.cos(a) * R, p.y + .05, 1.55 + Math.sin(a) * R, { vx: -Math.sin(a) * 1.4 - Math.cos(a) * .6, vy: -Math.cos(a) * 1.4 + Math.sin(a) * .6, max: .6, c: pc2, c2: pc, s: rnd(2.5, 4) }); }
+    if (Math.random() < .35 * fxQ()) { const sx = Math.random() < .5 ? -1 : 1;
+      if (th === 'lava') fxp(p.x + sx * 1.3 + rnd(-.2, .2), p.y, rnd(.2, 2.4), { vy: -rnd(.8, 1.6), g: -.2, max: 1, c: '#ffd27a', c2: '#ff3010', s: 2.5 });
+      else if (th === 'ice') fxp(p.x + rnd(-1.6, 1.6), p.y + rnd(-.4, .4), rnd(2, 3.2), { vy: .8, vx: rnd(-.2, .2), max: 1.6, c: '#ffffff', c2: '#7fe3ff', s: 2 });
+      else if (th === 'gold') fxp(p.x + rnd(-1.6, 1.6), p.y, rnd(.3, 3), { vy: -.4, max: 1.2, c: '#ffffff', c2: '#ffd76a', s: rnd(1.5, 3) });
+      else if (th === 'root') fxp(p.x + rnd(-1.4, 1.4), p.y + rnd(-.3, .3), rnd(1, 2.8), { vy: .5, vx: rnd(-.4, .4), max: 1.6, c: '#c8ff8a', c2: '#3a8a20', s: 2.5 });
+      else if (th === 'bone') fxp(p.x + rnd(-1, 1), p.y + rnd(-.3, .3), .15, { vy: -rnd(.3, .7), max: 1.4, c: '#9dff6b', c2: '#3a1a6a', s: rnd(5, 8), sg: 1.5 });
+      else if (th === 'sand') fxp(p.x + rnd(-1.6, 1.6), p.y, rnd(.1, .6), { vx: rnd(.5, 1.2) * sx, vy: -.1, max: 1, c: '#ffe0a0', c2: '#a07040', s: 2 });
+      else fxp(p.x + sx * 1.3, p.y + .21, rnd(.5, 2.2), { vy: -.3, max: .8, c: '#ffffff', c2: pc, s: 2 }); } }
   for (let r = Math.max(0, y0 - 3); r <= Math.min(map.h - 1, y1 + 3); r++) for (const o of objRows[r]) { if (o.x + o.w < x0 - 2 || o.x > x1 + 2) continue;
     if (o.k === 'house' && Math.random() < .05) parts.push({ x: o.x + o.w * .75, y: o.y - .9, vx: .2, vy: -.7, life: 0, max: 1.8, c: '#c9c9d6', s: 4 });
     if (o.k === 'fountain' && Math.random() < .5) parts.push({ x: o.x + 1.5 + (Math.random() - .5) * .2, y: o.y + 1, vx: (Math.random() - .5) * 2, vy: -3.5, life: 0, max: .6, c: '#a8dcff', s: 2, g: 12 }); }
-  rings = rings.filter(r => (r.t += dt) < r.max); slashes = slashes.filter(s => (s.t += dt) < .18);
-  bolts = bolts.filter(b => (b.t += dt) < .16); for (const b of bolts) { const u = b.t / .16; parts.push({ x: b.x + (b.tx - b.x) * u, y: b.y + (b.ty - b.y) * u - .2, vx: (Math.random() - .5) * 1.4, vy: (Math.random() - .5) * 1.4, life: 0, max: .28, c: b.c, s: 3 }); }
+  lights = lights.filter(l => (l.t += dt) < l.max); rings = rings.filter(r => (r.t += dt) < r.max); slashes = slashes.filter(s => (s.t += dt) < .18);
+  bolts = bolts.filter(b => { b.t += dt; if (b.t < .16) return true; if (b.el) impact(b.el, b.tx, b.ty, .7, b.pw ?? .45); return false; }); for (const b of bolts) { const u = b.t / .16, x = b.x + (b.tx - b.x) * u, y = b.y + (b.ty - b.y) * u; if (b.el) { trail(b.el, x, y, 1); trail(b.el, x, y, 1); } else parts.push({ x, y: y - .2, vx: (Math.random() - .5) * 1.4, vy: (Math.random() - .5) * 1.4, life: 0, max: .28, c: b.c, s: 3 }); }
   if (Math.random() < .5) { const ri = x0 + Math.floor(Math.random() * (x1 - x0 + 1)), rj = y0 + Math.floor(Math.random() * (y1 - y0 + 1)), tt = map.tiles[rj * map.w + ri]; if (tt === T.LAVA) parts.push({ x: ri + Math.random(), y: rj + .9, vx: 0, vy: -1.6, life: 0, max: .5, c: '#ffd76a', s: 3, g: 3 }); else if (tt === T.WATER || tt === T.ICE) parts.push({ x: ri + Math.random(), y: rj + Math.random() + .3, vx: 0, vy: 0, life: 0, max: .35, c: '#ffffff', s: 2 }); }
   for (const e of ents.values()) {
     if (e.k === 'p') { const wd = e.info.wings ? ITEMS[e.info.wings] : null; if (wd && wd.wtier! >= 2 && Math.random() < [0, 0, .35, .5, .65, .8][wd.wtier!]) parts.push({ x: e.x + (Math.random() - .5) * 2.6, y: e.y - .6 - Math.random(), vx: 0, vy: .6, life: 0, max: .9, c: wd.blade!, s: 2 });
@@ -880,13 +962,13 @@ function frame(ts: number) {
     else if (e.k === 'm') { if (e.info.g && Math.random() < .12) parts.push({ x: e.x + (Math.random() - .5) * 1.2, y: e.y - Math.random() * 1.4, vx: 0, vy: -1.2, life: 0, max: .7, c: Math.random() < .5 ? '#ffe08a' : '#fff8d0', s: 2 }); if (e.info.wb && Math.random() < .3) parts.push({ x: e.x + (Math.random() - .5) * 2.4, y: e.y - Math.random() * 2.2, vx: 0, vy: -1, life: 0, max: .9, c: Math.random() < .5 ? '#ff3a2a' : '#2a0a12', s: 3 }); }
     else if (e.k === 'd' && (e.info.pl ?? 0) >= 9 && Math.random() < .05) parts.push({ x: e.x + (Math.random() - .5) * .6, y: e.y - .3, vx: 0, vy: -1, life: 0, max: .6, c: '#ff9de6', s: 2 });
   }
-  parts = parts.filter(p => (p.life += dt) < p.max); if (parts.length > 480) parts.splice(0, parts.length - 480); for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.g ?? 0) * dt; }
+  parts = parts.filter(p => (p.life += dt) < p.max); { const cap = Math.round(950 * fxQ()); if (parts.length > cap) parts.splice(0, parts.length - cap); } for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.g ?? 0) * dt; if (p.vz) p.z = (p.z ?? 0) + p.vz * dt; }
   const night = map.id in DARK_MAPS ? DARK_MAPS[map.id] : map.id === 'dunas' ? 0 : map.id === 'ashen' ? .95 : map.id === 'celestial' ? 0 : map.id === 'eldergrove' ? Math.max(.42, nightFactor()) : nightFactor();
   rainA += (rainTarget(map.id) - rainA) * Math.min(1, dt * 1.2); if (evK && performance.now() > evEnd + 3000) evK = null;
   R3.setAmbience(Math.min(1, night * .85 + rainA * .32), MAP_FX[map.id]?.night ?? [122, 130, 188], evK === 'nevoa' ? '#8a8aa6' : FOG[map.id] ?? MAP_FX[map.id]?.fog ?? null, evK === 'furia' ? .9 : 1, evK === 'nevoa' ? .42 : 1);
   if (evK === 'bencao' && a && Math.random() < .5) parts.push({ x: a.x + (Math.random() - .5) * 14, y: a.y + (Math.random() - .5) * 10 - 2.5, vx: 0, vy: 1.6, life: 0, max: 1.4, c: Math.random() < .5 ? '#ffe08a' : '#fff6c8', s: 3 });
   R3.syncEnts(ents, { you, target, ts, dt, lookOf: e => e.id === you && items.length ? myGear() : lookFromGear(e.info.cls, HAIR_COLORS[e.info.hc], e.info.hs, e.info) });
-  R3.syncFx({ rings, slashes, bolts, parts, marker });
+  R3.syncFx({ rings, slashes, bolts, parts, lights, marker });
   R3.render(ts, a ? { x: a.x, y: a.y } : null);
   // camada 2D por cima do 3D: nomes, barras, números e clima
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(Z, 0, 0, Z, 0, 0); g.imageSmoothingEnabled = false;

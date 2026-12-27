@@ -924,7 +924,7 @@ export class MapRoom {
       for (let r = 0; r < 3 && !dest; r += .5) for (let a = 0; a < 6.28 && !dest; a += r ? .6 : 7) { const q = { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r }; if (!blocked(this.map, q.x, q.y)) dest = q; }
       if (!dest) return;
     }
-    p.mp -= sk.mana; p.cds[sk.n] = now + sk.cd; p.nextAtk = now + s.attackMs;
+    p.mp -= sk.mana; p.cds[sk.n] = now + sk.cd; p.nextAtk = now + s.attackMs; const fx0 = this.fx.length;
     const atk = s.atk * sk.mult, around = (c: Pt, r: number) => [...this.mobs.values()].filter(x => x.hp > 0 && dist(x, c) <= r);
     switch (sk.kind) {
       case 'spin': this.fx.push({ k: 'spin', x: p.x, y: p.y, id: p.eid, r: sk.radius }); for (const x of around(p, sk.radius!)) { if (sk.slow) x.slowUntil = now + sk.slow; this.hit(p, x, atk, s.crit); } break;
@@ -943,7 +943,7 @@ export class MapRoom {
       }
       case 'nova': { // concentra energia e explode ao redor de onde o personagem estiver
         this.fx.push({ k: 'pnova', x: p.x, y: p.y, id: p.eid, r: sk.radius, b: sk.color, d: 600 });
-        this.later(now + 600, () => { if (p.gone || p.deadUntil) return; this.fx.push({ k: 'boom', x: p.x, y: p.y, r: sk.radius, b: sk.color }); for (const x of around(p, sk.radius!)) this.hit(p, x, atk, s.crit); }); break;
+        this.later(now + 600, () => { if (p.gone || p.deadUntil) return; this.fx.push({ k: 'boom', x: p.x, y: p.y, r: sk.radius, b: sk.color, el: sk.el }); for (const x of around(p, sk.radius!)) this.hit(p, x, atk, s.crit); }); break;
       }
       case 'twister': { // tornado que anda em linha e atinge várias vezes no caminho
         const d = dist(m!, p) || 1, ux = (m!.x - p.x) / d, uy = (m!.y - p.y) / d, L = sk.range!, n = sk.count ?? 4, x0 = p.x, y0 = p.y;
@@ -995,6 +995,7 @@ export class MapRoom {
         this.fx.push({ k: 'summon', x: p.x, y: p.y, id: p.eid }); break;
       }
     }
+    for (let i = fx0; i < this.fx.length; i++) (this.fx[i] as any).el ??= sk.el; // 0.64: o cliente desenha pelo elemento
     if (targeted) { p.target = m!.eid; p.nextRepath = 0; }
     p.dirty = true; p.meDirty = true;
     this.send(p, { t: 'cd', n: sk.n, ms: sk.cd });
@@ -1356,7 +1357,7 @@ export class MapRoom {
     p.nextMount = now + P.cd; const atk = s.atk * P.mult;
     for (let k = 0; k < P.pulses; k++) {
       const go = () => { if (p.gone || p.deadUntil) return; const list = k ? near() : first;
-        this.fx.push(key === 'pet_fenrir' ? { k: 'mzap', x: round(p.x), y: round(p.y), id: p.eid, r: P.r, b: P.color, ts: list.map(m => [round(m.x), round(m.y)]) } : { k: 'mfire', x: round(p.x), y: round(p.y), id: p.eid, r: P.r, b: P.color, n: k });
+        this.fx.push(key === 'pet_fenrir' ? { el: 'bolt', k: 'mzap', x: round(p.x), y: round(p.y), id: p.eid, r: P.r, b: P.color, ts: list.map(m => [round(m.x), round(m.y)]) } : { el: 'fire', k: 'mfire', x: round(p.x), y: round(p.y), id: p.eid, r: P.r, b: P.color, n: k });
         for (const m of list) { if (P.slow) m.slowUntil = Date.now() + P.slow; this.hit(p, m, atk, s.crit); } };
       if (k) this.later(now + k * 550, go); else go();
     }

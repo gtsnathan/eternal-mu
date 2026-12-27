@@ -341,7 +341,7 @@ for (const m of Object.values(MOBS)) {
   else m.drops.push(['box_bronze', .012]);
 }
 export type SkillKind = 'spin' | 'dash' | 'splash' | 'multi' | 'summon' | 'curse' | 'buff' | 'heal' | 'drain' | 'spirits' | 'cone' | 'chain' | 'wave' | 'meteor' | 'nova' | 'twister' | 'teleport';
-export interface Skill { desc?: string; lvl?: number; slow?: number; buff?: 'atk' | 'def'; heal?: number; curse?: number; n: number; name: string; kind: SkillKind; mana: number; cd: number; mult: number; radius?: number; range?: number; count?: number; pet?: string; color?: string; ms?: number; arc?: number }
+export interface Skill { el?: Elem; desc?: string; lvl?: number; slow?: number; buff?: 'atk' | 'def'; heal?: number; curse?: number; n: number; name: string; kind: SkillKind; mana: number; cd: number; mult: number; radius?: number; range?: number; count?: number; pet?: string; color?: string; ms?: number; arc?: number }
 export interface ClassDef {
   key: string; name: string; desc: string; base: { str: number; agi: number; vit: number; ene: number }; range: number; magic: boolean;
   atk: [number, number, number]; color: string; pants: string; weapon: string; weapons: string[]; bolt: string | null; skills: Skill[];
@@ -424,6 +424,25 @@ export const CLASSES: Record<string, ClassDef> = {
     { n: 12, lvl: 150, name: 'Réquiem', desc: 'Canto fúnebre que explode ao redor depois de um instante.', kind: 'nova', mana: 110, cd: 18000, mult: 5.4, radius: 5.5, color: '#c58bff' },
     { n: 13, lvl: 220, name: 'Colheita da Morte', desc: 'Rouba muita vida de um alvo.', kind: 'drain', heal: .8, mana: 130, cd: 20000, mult: 6.4, range: 10, color: '#ff3c5a' }] },
 };
+/** 0.64: elemento visual de cada habilidade (fogo, gelo, água, raio, veneno, sombra, sangue, luz, terra, vento, arcano ou físico), pelo nome. */
+export type Elem = 'fire' | 'ice' | 'water' | 'bolt' | 'poison' | 'shadow' | 'blood' | 'holy' | 'earth' | 'wind' | 'arcane' | 'phys';
+export function skillElem(name: string): Elem {
+  const n = name.toLowerCase();
+  if (/barreira|vitalidade|defesa ampliada/.test(n)) return 'holy';
+  if (/gelo|congel|neve/.test(n)) return 'ice';
+  if (/aquátic|água/.test(n)) return 'water';
+  if (/relâmp|raio|trov|choque|elétric|tempestade gigante/.test(n)) return 'bolt';
+  if (/fogo|chama|flamej|inferno|meteor|brasa|cometa|furioso|ira do titã/.test(n)) return 'fire';
+  if (/veneno|praga/.test(n)) return 'poison';
+  if (/dreno|rubra|colheita|fúria sombria/.test(n)) return 'blood';
+  if (/sombr|maligno|alma|réquiem|morte|fraqueza|sono/.test(n)) return 'shadow';
+  if (/^nova$|celest|estelar|julgamento|cura|vitalidade|defesa|barreira/.test(n)) return 'holy';
+  if (/sísmic|fissura/.test(n)) return 'earth';
+  if (/tornado|ciclone|giratório|espiral/.test(n)) return 'wind';
+  if (/arcan|energia|rúnic|teletrans|poder|escudo|dimension/.test(n)) return 'arcane';
+  return 'phys';
+}
+for (const c of Object.values(CLASSES)) for (const s of c.skills) s.el ??= skillElem(s.name);
 /** Até onde a habilidade alcança a partir do personagem: alcance declarado ou, nos golpes de perto (leque, giro, nova), o próprio raio. */
 export const skillReach = (sk: Skill) => sk.range ?? sk.radius ?? 2.5;
 /** Habilidades que acontecem em volta do próprio personagem (não precisam mirar, mas precisam de monstros por perto). */

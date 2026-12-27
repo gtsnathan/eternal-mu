@@ -229,7 +229,7 @@ function lavaTexture() {
 }
 let lavaTex: THREE.Texture | null = null;
 let cloudTex: THREE.Texture | null = null, cloudPuffs: THREE.InstancedMesh | null = null;
-let portalFx: { disc: THREE.Mesh; ring: THREE.Mesh }[] = [], trapSpikes: THREE.InstancedMesh | null = null, trapUpNow = false;
+let portalFx: { disc: THREE.Mesh; ring: THREE.Mesh; ring2?: THREE.Mesh }[] = [], trapSpikes: THREE.InstancedMesh | null = null, trapUpNow = false;
 let npcM: { m: Mdl; n: Npc }[] = [];
 let npcBuilt: { m: GameMap; npcLook: (n: Npc) => Look; ver: number } | null = null, npcTs = 0;
 const disposables: { dispose(): void }[] = [];
@@ -302,7 +302,7 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
     const k = `${Math.floor(o.x / 16)},${Math.floor(o.y / 16)}`; let r = regions.get(k); if (!r) regions.set(k, r = { s: [], g: [] });
     prop(o, P, r.s, r.g, m.id);
   }
-  for (const p of m.portals) { const k = `${Math.floor(p.x / 16)},${Math.floor(p.y / 16)}`; let r = regions.get(k); if (!r) regions.set(k, r = { s: [], g: [] }); portal(p.x, p.y, P, r.s, r.g); }
+  for (const p of m.portals) { const k = `${Math.floor(p.x / 16)},${Math.floor(p.y / 16)}`; let r = regions.get(k); if (!r) regions.set(k, r = { s: [], g: [] }); portal(p.x, p.y, P, r.s, r.g, p.to); }
   for (const r of regions.values()) {
     if (r.s.length) { const g = mergeGeometries(r.s); r.s.forEach(x => x.dispose()); disposables.push(g); const me = new THREE.Mesh(g, PROP); me.castShadow = me.receiveShadow = true; mapG.add(me); }
     if (r.g.length) { const g = mergeGeometries(r.g); r.g.forEach(x => x.dispose()); disposables.push(g); mapG.add(new THREE.Mesh(g, GLOWM)); }
@@ -408,15 +408,46 @@ function prop(o: GameMap['objs'][number], P: Pal, s: GL, g: GL, id: string) {
       lights.push({ x: cx, y: 2, z: cz, c: '#ffe8a0', r: 2, night: true }); break; }
   }
 }
-function portal(x: number, y: number, P: Pal, s: GL, g: GL) {
-  const c = P.marble === '#e6e2ec' ? '#9a92a8' : P.marble;
-  for (const sx of [-1, 1]) { put(s, BOX, shade(c, -18), x + sx * 1.3, .15, y, .55, .3, .55); put(s, BOX, c, x + sx * 1.3, 1.35, y, .36, 2.4, .36); }
-  put(s, TOR, c, x, 1.55, y, 1.25, 1.25, 1.6); put(s, BOX, shade(c, -10), x, 2.8, y, 3.2, .3, .5);
-  put(g, CYL12, '#6a3fd0', x, .02, y, 1.5, .03, .7);
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(1.08, 28), new THREE.MeshBasicMaterial({ map: tex(glowSprite('#9a6bff')), color: 0xb38cff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-  const ring = new THREE.Mesh(new THREE.RingGeometry(.6, 1.06, 28, 1, 0, 4.2), new THREE.MeshBasicMaterial({ color: 0xe4d3ff, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-  disc.position.set(x, 1.55, y); ring.position.set(x, 1.55, y + .01); mapG.add(disc, ring); portalFx.push({ disc, ring }); disposables.push(disc.geometry, disc.material as THREE.Material, ring.geometry, ring.material as THREE.Material);
-  lights.push({ x, y: 1.5, z: y, c: '#8a55ff', r: 4.2, night: false });
+/** 0.64: cada portal no tema do destino: arco de pedra com runas (cidades), gelo com cristais, obsidiana com lava, ouro com asas,
+ *  raízes (floresta e pântano), ossos (mapas sombrios) e arenito com sol (deserto). */
+export type PortalTheme = 'city' | 'ice' | 'lava' | 'gold' | 'root' | 'bone' | 'sand';
+export function portalTheme(to: string): PortalTheme {
+  if (/frostvale|cume|abismo/.test(to)) return 'ice'; if (/infernal|vulcao|forja|caos/.test(to)) return 'lava'; if (/celestial|jardim|criador|estrelas/.test(to)) return 'gold';
+  if (/eldergrove|pantano/.test(to)) return 'root'; if (/ashen|necropole|sombria|vazio|rubra/.test(to)) return 'bone'; if (/dunas/.test(to)) return 'sand'; return 'city';
+}
+export const PORTAL_COL: Record<PortalTheme, [string, string]> = { city: ['#6aa8ff', '#d8ecff'], ice: ['#7fe3ff', '#f0fcff'], lava: ['#ff6a1c', '#ffe08a'], gold: ['#ffd76a', '#fffbe8'], root: ['#7dff8a', '#e8ffd0'], bone: ['#b06bff', '#9dff6b'], sand: ['#ffb84a', '#fff0c8'] };
+function portal(x: number, y: number, P: Pal, s: GL, g: GL, to = '') {
+  const th = portalTheme(to), [gc, gc2] = PORTAL_COL[th], c = th === 'city' ? (P.marble === '#e6e2ec' ? '#8a8494' : P.marble) : th === 'ice' ? '#a8d8f0' : th === 'lava' ? '#2a2026' : th === 'gold' ? '#f0e6cc' : th === 'root' ? '#5a3a22' : th === 'bone' ? '#d8d0b8' : '#c8a070';
+  const dk = shade(c, -22);
+  if (th === 'root') { // arco de raízes torcidas com folhas
+    for (const sx of [-1, 1]) { for (let k = 0; k < 3; k++) put(s, CYL, k % 2 ? dk : c, x + sx * (1.25 + Math.sin(k * 2) * .1), .7 + k * .05, y + (k - 1) * .14, .12 - k * .02, 1.6 + k * .3, .12 - k * .02, (k - 1) * .12, 0, sx * (k - 1) * .1);
+      for (let k = 0; k < 4; k++) put(s, CYL, dk, x + sx * (1.3 + k * .18), .08, y + (k - 1.5) * .25, .07, .5, .07, 0, 0, sx * (1.1 + k * .1)); }
+    for (let i = 0; i <= 8; i++) { const a = Math.PI * i / 8, r = 1.32; put(s, CYL, i % 2 ? c : dk, x - Math.cos(a) * r, 1.6 + Math.sin(a) * r, y, .13, .62, .13, 0, 0, -a); if (i % 2 === 0) put(s, RSPH0, i % 4 ? '#3f8a34' : '#5aa844', x - Math.cos(a) * r * 1.05, 1.62 + Math.sin(a) * r * 1.1, y + .1, .28, .2, .22); }
+    for (const sx of [-1, 1]) put(g, RSPH0, '#c8ff8a', x + sx * .9, 2.6, y + .15, .05, .05, .05); }
+  else if (th === 'bone') { // arco de ossos com caveiras e costelas
+    for (const sx of [-1, 1]) { put(s, BOX, '#2a2430', x + sx * 1.3, .15, y, .6, .3, .6); for (let k = 0; k < 5; k++) put(s, RSPH0, k % 2 ? c : shade(c, -10), x + sx * 1.3, .4 + k * .5, y, .2, .26, .2); put(s, RSPH0, c, x + sx * 1.3, 2.75, y + .05, .26, .24, .26); for (const ex of [-.08, .08]) put(g, RSPH0, gc2, x + sx * 1.3 + ex, 2.78, y + .27, .045, .045, .02); }
+    for (let i = 1; i < 8; i++) { const a = Math.PI * i / 8, r = 1.3; put(s, RCONE, c, x - Math.cos(a) * r, 1.6 + Math.sin(a) * r, y, .07, .5, .07, 0, 0, a + Math.PI / 2); }
+    put(s, RSPH0, c, x, 3.05, y + .05, .34, .3, .32); for (const ex of [-.12, .12]) put(g, RSPH0, gc, x + ex, 3.08, y + .34, .07, .06, .02); put(s, BOX, '#1a141c', x, 2.92, y + .3, .14, .04, .04); }
+  else { // colunas e arco (pedra, gelo, obsidiana, ouro, arenito)
+    for (const sx of [-1, 1]) { put(s, BOX, dk, x + sx * 1.3, .15, y, .62, .3, .62); put(s, th === 'ice' ? PRISM : BOX, c, x + sx * 1.3, 1.35, y, .4, 2.4, .4); put(s, BOX, dk, x + sx * 1.3, 2.55, y, .5, .14, .5);
+      if (th === 'city') for (let k = 0; k < 4; k++) put(g, BOX, gc, x + sx * 1.3, .6 + k * .5, y + .205, .14, .1, .01);
+      if (th === 'lava') { for (let k = 0; k < 3; k++) put(g, BOX, '#ff7a1c', x + sx * (1.3 + (k - 1) * .08), .7 + k * .6, y + .205, .04, .34, .01, 0, 0, (k - 1) * .4); put(s, RCONE, '#1a1418', x + sx * 1.3, 2.95, y, .14, .6, .14); }
+      if (th === 'ice') for (let k = 0; k < 4; k++) put(s, OCT, k % 2 ? '#d8f6ff' : '#9ae0ff', x + sx * (1.55 + k * .12), .3 + k * .35, y + (k % 2 ? .2 : -.2), .14, .4 - k * .05, .14, 0, 0, sx * (.3 + k * .2));
+      if (th === 'gold') { for (let f = 0; f < 4; f++) put(s, RCONE, '#ffffff', x + sx * (1.55 + f * .14), 2.55 + f * .1, y - .05, .07, .5 - f * .04, .03, 0, 0, sx * (-1.1 + f * .18)); put(g, RSPH0, '#fff4c0', x + sx * 1.3, 2.78, y, .12, .12, .12); }
+      if (th === 'sand') put(s, BOX, shade(c, 12), x + sx * 1.3, 1.35, y + .21, .3, 1.9, .02); }
+    put(s, TOR, c, x, 1.55, y, 1.25, 1.25, 1.6); put(s, BOX, dk, x, 2.8, y, 3.2, .3, .5);
+    if (th === 'city') { put(g, BOX, gc, x, 2.8, y + .26, 1.2, .06, .01); put(s, RSPH0, shade(c, 15), x, 3.05, y, .2, .2, .2); }
+    if (th === 'lava') for (let i = 0; i < 5; i++) put(s, RCONE, '#1a1418', x + (i - 2) * .6, 3.15 - Math.abs(i - 2) * .1, y, .1, .5 - Math.abs(i - 2) * .08, .1);
+    if (th === 'ice') for (let i = 0; i < 5; i++) put(s, OCT, i % 2 ? '#e8faff' : '#a8e8ff', x + (i - 2) * .55, 3.2 - Math.abs(i - 2) * .12, y, .12, .4 - Math.abs(i - 2) * .06, .12);
+    if (th === 'gold') { put(g, TOR, '#fff0b0', x, 3.35, y, .3, .3, .5, Math.PI / 2); put(s, RSPH0, '#ffe08a', x, 3.05, y, .18, .18, .18); }
+    if (th === 'sand') { put(g, CYL12, '#ffcf6a', x, 3.25, y, .38, .06, .38, Math.PI / 2); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; put(g, BOX, '#ffcf6a', x + Math.cos(a) * .55, 3.25 + Math.sin(a) * .55, y, .2, .05, .02, 0, 0, a); } } }
+  put(g, CYL12, gc, x, .02, y, 1.5, .03, .7);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(1.08, 28), new THREE.MeshBasicMaterial({ map: tex(glowSprite(gc)), color: new THREE.Color(gc2).lerp(new THREE.Color(gc), .5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.6, 1.06, 28, 1, 0, 4.2), new THREE.MeshBasicMaterial({ color: gc2, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const ring2 = new THREE.Mesh(new THREE.RingGeometry(.25, .55, 24, 1, 0, 3.6), new THREE.MeshBasicMaterial({ color: gc, transparent: true, opacity: .6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  disc.position.set(x, 1.55, y); ring.position.set(x, 1.55, y + .01); ring2.position.set(x, 1.55, y + .02); mapG.add(disc, ring, ring2); portalFx.push({ disc, ring, ring2 });
+  disposables.push(disc.geometry, disc.material as THREE.Material, ring.geometry, ring.material as THREE.Material, ring2.geometry, ring2.material as THREE.Material);
+  lights.push({ x, y: 1.5, z: y, c: gc, r: 4.2, night: false });
 }
 
 // ---------- modelos de personagens e monstros ----------
@@ -443,11 +474,12 @@ function shiny(md: Mdl, col: string, glow = 0, opacity = 1): THREE.MeshPhongMate
 }
 /** Olhos grandes e expressivos, no estilo da gelatina: branco, íris colorida, pupila e reflexo. */
 /** Olhos de monstro (desde a 0.57, mais sombrios): órbita escura, íris amendoada brilhando, pupila em fenda e sobrancelha pesada. */
-function cuteEyes(md: Mdl, parent: THREE.Object3D, x: number, y: number, z: number, r0: number, iris: string, _glow = false, angry = false) {
-  const r = r0 * .8, so = shiny(md, '#120a0e'), ir = shiny(md, iris, 1), pu = shiny(md, '#050306'), hi = shiny(md, '#ffffff', 1), br = shiny(md, '#120c10');
-  for (const sx of [-1, 1]) { const e = new THREE.Group(); e.position.set(sx * x, y, z); e.rotation.y = sx * .3; e.rotation.z = sx * -.28; parent.add(e);
+function cuteEyes(md: Mdl, parent: THREE.Object3D, x: number, y: number, z: number, r0: number, iris: string, _glow = false, angry = false): THREE.Group[] {
+  const eyes: THREE.Group[] = [], r = r0 * .8, so = shiny(md, '#120a0e'), ir = shiny(md, iris, 1), pu = shiny(md, '#050306'), hi = shiny(md, '#ffffff', 1), br = shiny(md, '#120c10');
+  for (const sx of [-1, 1]) { const e = new THREE.Group(); e.position.set(sx * x, y, z); e.rotation.y = sx * .3; e.rotation.z = sx * -.28; parent.add(e); eyes.push(e);
     mesh(md, RSPH0, so, e, 0, 0, 0, r * 1.05, r * .75, r * .6); mesh(md, RSPH0, ir, e, 0, 0, r * .4, r * .85, r * .48, r * .3); mesh(md, RSPH0, pu, e, 0, 0, r * .6, r * .14, r * .42, r * .15); mesh(md, RSPH0, hi, e, -r * .3, r * .18, r * .66, r * .08, r * .08, r * .05);
     mesh(md, RBOX, br, e, 0, r * .62, r * .25, r * 1.8, r * .32, r * .5, 0, 0, sx * (angry ? -.35 : -.15)); }
+  return eyes;
 }
 /** Pelagem de verdade (0.61): milhares de fios finos saindo da superfície dos corpos redondos, penteados para trás e para baixo,
  *  escuros na raiz e claros na ponta. Tudo vira um desenho só por parte do corpo (uma chamada de desenho), e no gráfico baixo há menos fios. */
@@ -979,10 +1011,11 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       mesh(md, RBOX, F1, hd, 0, .02, .22, .14, .1, .24); mesh(md, RSPH, F1, hd, 0, .03, .33, .075, .06, .05); mesh(md, RSPH0, shiny(md, '#0c0a0e'), hd, 0, .06, .37, .04, .03, .025);
       for (const sx of [-1, 1]) { for (let k = 0; k < 3; k++) mesh(md, RCONE, TH, hd, sx * .055, -.05, .14 + k * .07, .013, k === 2 ? .07 : .04, .013, Math.PI); mesh(md, RCONE, TH, hd, sx * .06, -.04, .3, .018, .09, .018, Math.PI); }
       const jw = new THREE.Group(); jw.position.set(0, -.05, .05); jw.rotation.x = .32; hd.add(jw); mesh(md, RBOX, F1, jw, 0, -.04, .16, .12, .06, .22); mesh(md, RBOX, shiny(md, '#8a2a3a'), jw, 0, -.01, .14, .07, .015, .16); for (const sx of [-1, 1]) { mesh(md, RCONE, TH, jw, sx * .05, .02, .25, .016, .08, .016); for (let k = 0; k < 2; k++) mesh(md, RCONE, TH, jw, sx * .05, .0, .12 + k * .06, .011, .035, .011); }
-      cuteEyes(md, hd, .075, .09, .13, .042, '#6ad0ff', true, true);
-      for (const sx of [-1, 1]) { const ear = mesh(md, RCONE, F1, hd, sx * .09, .2, -.04, .06, .2, .03, -.2, 0, sx * -.2); mesh(md, RCONE, FD, ear, 0, .02, .3, .5, .7, .3); }
+      const eyesF = cuteEyes(md, hd, .075, .09, .13, .042, '#6ad0ff', true, true), earsF: THREE.Mesh[] = [];
+      for (const sx of [-1, 1]) { const ear = mesh(md, RCONE, F1, hd, sx * .09, .2, -.04, .06, .2, .03, -.2, 0, sx * -.2); mesh(md, RCONE, FD, ear, 0, .02, .3, .5, .7, .3); earsF.push(ear); }
+      (md as any).soulF = { eyes: eyesF, ears: earsF, jaw: jw, jaw0: jw.rotation.x };
       for (let i = 0; i < 6; i++) mesh(md, RCONE, i % 2 ? F2 : F1, hd, (i - 2.5) * .05, .1, -.16, .045, .2, .03, -2.1, 0, (i - 2.5) * .2);
-      const tail = new THREE.Group(); tail.position.set(0, .78, -.5); b.add(tail); mesh(md, RSPH, F1, tail, 0, -.08, -.14, .1, .1, .22, -1.1); mesh(md, RSPH, F2, tail, 0, -.24, -.26, .09, .09, .16, -1.4); for (let i = 0; i < 6; i++) mesh(md, RCONE, i % 2 ? F1 : F2, tail, (i - 2.5) * .03, -.3, -.34, .04, .16, .03, -2, 0, (i - 2.5) * .3);
+      const tail = new THREE.Group(); tail.position.set(0, .78, -.5); b.add(tail); (md as any).soulF.tail = tail; mesh(md, RSPH, F1, tail, 0, -.08, -.14, .1, .1, .22, -1.1); mesh(md, RSPH, F2, tail, 0, -.24, -.26, .09, .09, .16, -1.4); for (let i = 0; i < 6; i++) mesh(md, RCONE, i % 2 ? F1 : F2, tail, (i - 2.5) * .03, -.3, -.34, .04, .16, .03, -2, 0, (i - 2.5) * .3);
       md.legs = [[-.14, .28, 1], [.14, .28, 1], [-.14, -.32, 0], [.14, -.32, 0]].map(([x, z, front]) => { const p = new THREE.Group(); p.position.set(x, .66, z); b.add(p);
         if (front) limb(md, p, [[0, 0, 0], [0, -.3, .03], [0, -.6, .01]], .09, F1, F2); else limb(md, p, [[0, 0, 0], [0, -.24, -.1], [0, -.44, .02], [0, -.62, -.02]], .095, F1, F2);
         mesh(md, RSPH, F1, p, 0, -.06, 0, .12, .16, .13); mesh(md, RSPH, FD, p, 0, -.64, .04, .085, .05, .11); for (const t of [-1, 0, 1]) mesh(md, RCONE, TH, p, t * .04, -.66, .15, .014, .06, .014, Math.PI / 2 + .6);
@@ -1409,6 +1442,28 @@ function iconTick() {
 }
 // ---------- montarias (0.58): Fenrir e dragão chinês com o jogador montado ----------
 const MOUNTS = new Set(['pet_fenrir', 'pet_dragon']);
+/** 0.64: alma das montarias. Olhos que piscam, cabeça que olha em volta, respiração, bigodes e juba no vento, brasas nas narinas,
+ *  pérola flamejante girando, rugido de vez em quando (dragão); orelhas, cauda e boca ofegante (Fenrir). */
+function animSoul(mt: Mdl, id: number, ts: number, moving: boolean, power: boolean) {
+  const t = ts / 1000 + id * 1.7, blink = ((t + id * .37) % 3.9) < .13, br = Math.sin(t * 5.4);
+  const so = (mt as any).soul, sf = (mt as any).soulF;
+  if (so) { const cyc = (t + id) % 11, roar = power || (!moving && cyc > 9.6 && cyc < 10.6), rk = power ? 1 : roar ? Math.sin((cyc - 9.6) * Math.PI) : 0;
+    for (const e of so.eyes) e.scale.y = blink ? .12 : 1;
+    if (mt.head) { mt.head.rotation.y += Math.sin(t * .7) * .22 + Math.sin(t * 1.9 + 1) * .06; mt.head.rotation.x = so.hx0 + Math.sin(t * .55) * .06 - rk * .22; }
+    so.jaw.rotation.x = so.jaw0 + (br * .5 + .5) * .05 + rk * .55;
+    so.whisk.forEach((w: THREE.Object3D, i: number) => { const sx = i < 2 ? -1 : 1; w.rotation.x = Math.sin(t * 2.1 + i) * .18 + (moving ? .25 : 0); w.rotation.z = sx * Math.sin(t * 1.4 + i * .7) * .12; });
+    so.mane.forEach((m: THREE.Object3D, i: number) => { m.rotation.x = Math.sin(t * 3 + i) * .12 - (moving ? .2 : 0); m.rotation.z = Math.sin(t * 2.3 + i * 2) * .08; });
+    for (const s2 of so.breath as THREE.Object3D[]) s2.scale.set(1 + br * .03, 1 + br * .035, 1);
+    so.glow.emissiveIntensity = .35 + (br * .5 + .5) * .3 + rk * .6;
+    for (const m of so.embers as THREE.Mesh[]) { const u = ((t * 1.3 + m.userData.k / 3) % 1), big = 1 + rk * 2; m.position.set(m.userData.sx * (.05 + u * .03), .07 + u * .14, .35 + u * .12); m.scale.setScalar(Math.max(.001, (1 - u) * .018 * big)); }
+    const pr = so.pearl as THREE.Group; pr.position.set(so.p0.x + Math.sin(t * .9) * .12, so.p0.y + Math.sin(t * 1.6) * .08, so.p0.z + Math.cos(t * .9) * .06); pr.rotation.y = t * 2.2;
+    for (const f of so.flames as THREE.Mesh[]) f.scale.y = .16 * (.7 + .5 * Math.abs(Math.sin(t * 9 + f.userData.a * 3))); }
+  if (sf) { for (const e of sf.eyes) e.scale.y = blink ? .12 : 1;
+    sf.ears.forEach((ear: THREE.Object3D, i: number) => { const tw = ((t * 1.3 + i * .9) % 5) < .15; ear.rotation.z = (i ? -.2 : .2) + (tw ? (i ? -.35 : .35) : 0); ear.rotation.x = -.2 + Math.sin(t * 1.1 + i) * .05; });
+    if (sf.tail) { sf.tail.rotation.y = Math.sin(t * (moving ? 9 : 3.2)) * (moving ? .2 : .35); sf.tail.rotation.x = moving ? -.15 : 0; }
+    sf.jaw.rotation.x = sf.jaw0 + (power ? .45 : (br * .5 + .5) * (moving ? .2 : .08));
+    if (mt.head) mt.head.rotation.y = Math.sin(t * .6) * .2 + Math.sin(t * 1.7) * .05; sf.bs0 ??= mt.body.scale.clone(); mt.body.scale.set(sf.bs0.x * (1 + br * .012), sf.bs0.y * (1 + br * .015), sf.bs0.z); }
+}
 function mountModel(key: string): Mdl {
   if (key === 'pet_fenrir') { const sp = petSprites(key)[0][0], cols = sampleCols(key, sp); roundOn = true; const md = creature(key, cols, 2.3); md.saddle = 1.1;
     const sd = new THREE.Group(); sd.position.set(0, .93, -.04); md.body.add(sd); mesh(md, RBOX, lam(md, '#5a3420'), sd, 0, 0, 0, .34, .06, .3); mesh(md, RBOX, shiny(md, '#d9a640', .2), sd, 0, .02, 0, .36, .03, .32); for (const sx of [-1, 1]) mesh(md, RBOX, lam(md, '#4a2a18'), sd, sx * .19, -.12, 0, .02, .24, .06);
@@ -1445,17 +1500,21 @@ function mountModel(key: string): Mdl {
   mesh(md, RBOX, R1, jw, 0, -.03, .15, .16, .055, .24); mesh(md, RBOX, GB, jw, 0, -.058, .15, .14, .02, .22); mesh(md, RBOX, TG, jw, 0, .0, .13, .06, .014, .17);
   for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) mesh(md, RCONE, IV, jw, sx * .065, .012, .12 + k * .065, .011, .032, .011);
   for (let f = 0; f < 5; f++) mesh(md, RCONE, MN, jw, (f - 2) * .03, -.08, .05 - Math.abs(f - 2) * .02, .03, .2, .025, Math.PI + .7);
-  cuteEyes(md, hd, .1, .075, .1, .045, '#ffd23a', true, true);
+  const eyesD = cuteEyes(md, hd, .1, .075, .1, .045, '#ffd23a', true, true), whisk: THREE.Group[] = [], maneG: THREE.Group[] = [], embers: THREE.Mesh[] = [];
   for (const sx of [-1, 1]) {
     limb(md, hd, [[sx * .07, .14, -.04], [sx * .14, .3, -.12], [sx * .2, .44, -.26], [sx * .22, .52, -.42]], .028, IV, GB);
     limb(md, hd, [[sx * .14, .3, -.12], [sx * .25, .38, -.06]], .02, IV); limb(md, hd, [[sx * .2, .44, -.26], [sx * .33, .52, -.22]], .018, IV); limb(md, hd, [[sx * .2, .44, -.26], [sx * .14, .58, -.2]], .017, IV);
-    limb(md, hd, [[sx * .08, -.02, .31], [sx * .25, -.04, .37], [sx * .45, -.12, .31], [sx * .6, -.26, .17], [sx * .66, -.42, 0], [sx * .62, -.55, -.16]], .016, GB);
-    limb(md, hd, [[sx * .1, .12, .14], [sx * .22, .2, .14], [sx * .32, .24, .06]], .008, GB);
+    { const w1 = new THREE.Group(); w1.position.set(sx * .08, -.02, .31); hd.add(w1); limb(md, w1, [[0, 0, 0], [sx * .17, -.02, .06], [sx * .37, -.1, 0], [sx * .52, -.24, -.14], [sx * .58, -.4, -.31], [sx * .54, -.53, -.47]], .016, GB); whisk.push(w1);
+      const w2 = new THREE.Group(); w2.position.set(sx * .1, .12, .14); hd.add(w2); limb(md, w2, [[0, 0, 0], [sx * .12, .08, 0], [sx * .22, .12, -.08]], .008, GB); whisk.push(w2); }
     mesh(md, RCONE, SC, hd, sx * .16, .07, -.06, .05, .15, .018, .3, 0, sx * -1.15);
-    for (let f = 0; f < 5; f++) mesh(md, RCONE, f % 2 ? GB : MN, hd, sx * (.05 + f * .03), .09 - f * .035, -.15 - f * .01, .05, .3 - f * .02, .035, -1.75 + f * .15, 0, sx * (.3 + f * .18)); }
+    { const mg = new THREE.Group(); mg.position.set(sx * .05, .09, -.15); hd.add(mg); maneG.push(mg); for (let f = 0; f < 5; f++) mesh(md, RCONE, f % 2 ? GB : MN, mg, sx * f * .03, -f * .035, -f * .01, .05, .3 - f * .02, .035, -1.75 + f * .15, 0, sx * (.3 + f * .18)); }
+    const EM = shiny(md, '#ffb03a', 1.2); for (let k = 0; k < 3; k++) { const m = mesh(md, RSPH0, EM, hd, sx * .05, .07, .35, .012, .012, .012); m.userData.sx = sx; m.userData.k = k; embers.push(m); } }
   const sd = new THREE.Group(); sd.position.set(0, .2, -.04); md.segs[2].add(sd); mesh(md, RBOX, lam(md, '#3a1a1a'), sd, 0, 0, 0, .3, .05, .34); mesh(md, RBOX, shiny(md, '#d9a640', .3), sd, 0, .02, 0, .32, .025, .36);
   for (const sx of [-1, 1]) mesh(md, RBOX, lam(md, '#2a1010'), sd, sx * .17, -.1, 0, .02, .2, .05);
-  md.segs.forEach((g, i) => { g.rotation.y = Math.sin(-i * .55) * .12; }); md.h = 1.4; md.shadow.scale.set(.9, 1, 1.7); md.g.position.y = md.hover; const hp = hd.parent!; hp.remove(hd); skinBody(md, b, [R1], 'scale', 230, .05); skinBody(md, b, [GB], 'plate', 160, .06); hp.add(hd); matteOn = mo0; bakeModel(md); return md; // escamas no corpo, focinho liso
+  md.segs.forEach((g, i) => { g.rotation.y = Math.sin(-i * .55) * .12; }); md.h = 1.4; md.shadow.scale.set(.9, 1, 1.7); md.g.position.y = md.hover; md.g.updateMatrixWorld(true); const hw = hd.getWorldPosition(new THREE.Vector3()), pearl = new THREE.Group(); pearl.position.set(hw.x, hw.y - .55, hw.z + .75); pearl.scale.setScalar(1.6); md.g.add(pearl); // pérola flamejante que o dragão persegue
+  mesh(md, RSPH, shiny(md, '#fff4d8', .9), pearl, 0, 0, 0, .1, .1, .1); mesh(md, TOR, shiny(md, '#ffc24a', .6), pearl, 0, 0, 0, .14, .14, .3, Math.PI / 2); const flames: THREE.Mesh[] = []; { const FL = shiny(md, '#ff8a22', 1); for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283, f = mesh(md, RCONE, FL, pearl, Math.cos(a) * .12, .02, Math.sin(a) * .12, .035, .16, .035, 0, 0, 0); f.userData.a = a; flames.push(f); } }
+  (md as any).soul = { kind: 'dragon', hx0: hd.rotation.x, eyes: eyesD, jaw: jw, jaw0: jw.rotation.x, whisk, mane: maneG, embers, pearl, p0: pearl.position.clone(), flames, glow: MN, breath: md.segs.slice(0, 3) };
+  const hp = hd.parent!; hp.remove(hd); skinBody(md, b, [R1], 'scale', 230, .05); skinBody(md, b, [GB], 'plate', 160, .06); hp.add(hd); matteOn = mo0; bakeModel(md); return md; // escamas no corpo, focinho liso
 }
 /** Pose de montado: pernas abertas e dobradas por cima da animação. */
 function ridePose(p: MD.Puppet) {
@@ -1587,7 +1646,7 @@ function animate(md: Mdl, e: EntLike, o: SyncOpts) {
   if (md.pup && md.mount) { const mt = md.mount; md.g.rotation.set(0, md.yaw ?? 0, 0); md.g.position.y = 0; animPuppet(md, e, ts, dt, false, 0, dead); if (!dead) ridePose(md.pup);
     if (mt.segs) { const hv = mt.hover + Math.sin(ts / 420 + e.id) * .06, sp = moving ? 140 : 420; mt.g.position.y = hv; md.body.position.y = mt.saddle! + hv + Math.sin(ts / sp + 2 * .7) * .05;
       mt.segs.forEach((g, i) => { g.rotation.y = Math.sin(ts / sp - i * .55) * (moving ? .22 : .1); g.rotation.x = (g.userData.bx || 0) + Math.cos(ts / sp - i * .55) * .06; }); mt.legs.forEach((l, i) => { l.rotation.x = Math.sin(ts / (moving ? 120 : 500) + i * 1.6) * .5; }); if (mt.head) mt.head.rotation.y = -Math.sin(ts / sp) * .15; }
-    else { mt.legs.forEach((l, i) => { l.rotation.x = moving ? Math.sin(ts / 75 + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI * .5 : 0)) * .7 : 0; }); const bob = moving ? Math.abs(Math.sin(ts / 75)) * .06 : Math.sin(ts / 700) * .01; mt.body.position.y = bob; md.body.position.y = mt.saddle! + bob; if (mt.head) mt.head.rotation.x = Math.sin(ts / 600) * .05; } }
+    else { mt.legs.forEach((l, i) => { l.rotation.x = moving ? Math.sin(ts / 75 + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI * .5 : 0)) * .7 : 0; }); const bob = moving ? Math.abs(Math.sin(ts / 75)) * .06 : Math.sin(ts / 700) * .01; mt.body.position.y = bob; md.body.position.y = mt.saddle! + bob; if (mt.head) mt.head.rotation.x = Math.sin(ts / 600) * .05; } if (!dead) animSoul(mt, e.id, ts, moving, ts < e.atkUntil); }
   else if (md.pup) { md.g.rotation.set(0, md.yaw ?? 0, 0); md.g.position.y = 0; animPuppet(md, e, ts, dt, moving, Math.hypot(vx, vz) / Math.max(dt, .001), dead); }
   else if (md.crawl) { md.legs.forEach((l, i) => { const ph2 = ((i >> 1) + (i & 1)) % 2 ? Math.PI : 0; l.rotation.y = (l.userData.y0 ?? 0) + (moving ? Math.sin(ts / 70 + ph2) * .32 : Math.sin(ts / 600 + i) * .04); l.rotation.z = moving ? Math.max(0, Math.sin(ts / 70 + ph2 + 1.2)) * .25 * (i & 1 ? 1 : -1) : 0; }); md.body.position.y = moving ? Math.abs(Math.sin(ts / 70)) * .02 : 0; if (md.head) md.head.rotation.x = atk >= 0 ? -Math.sin(atk * Math.PI) * .5 : 0; md.body.position.z = atk >= 0 ? Math.sin(atk * Math.PI) * .25 : 0; }
   else if (md.quad) { md.legs.forEach((l, i) => { l.rotation.x = moving ? Math.sin(ts / 90 + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI : 0)) * .6 : 0; }); if (md.head) md.head.rotation.x = atk >= 0 ? -Math.sin(atk * Math.PI) * .5 : 0; md.body.position.z = atk >= 0 ? Math.sin(atk * Math.PI) * .25 : 0; }
@@ -1626,7 +1685,7 @@ export function headH(id: number) { const md = mdls.get(id); return md ? md.h + 
 export function clearEnts() { for (const md of mdls.values()) disposeMdl(md); mdls.clear(); }
 
 // ---------- efeitos ----------
-const PMAX = 520, pPos = new Float32Array(PMAX * 3), pCol = new Float32Array(PMAX * 3), pSize = new Float32Array(PMAX), pAlpha = new Float32Array(PMAX);
+const PMAX = 1000, pPos = new Float32Array(PMAX * 3), pCol = new Float32Array(PMAX * 3), pSize = new Float32Array(PMAX), pAlpha = new Float32Array(PMAX);
 const pGeo = new THREE.BufferGeometry();
 pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('pcol', new THREE.BufferAttribute(pCol, 3)); pGeo.setAttribute('psize', new THREE.BufferAttribute(pSize, 1)); pGeo.setAttribute('palpha', new THREE.BufferAttribute(pAlpha, 1));
 const pMat = new THREE.ShaderMaterial({
@@ -1634,6 +1693,8 @@ const pMat = new THREE.ShaderMaterial({
   vertexShader: 'attribute vec3 pcol; attribute float psize; attribute float palpha; varying vec3 vC; varying float vA; uniform float scale; void main(){ vC=pcol; vA=palpha; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=max(1.0, psize*scale/-mv.z); gl_Position=projectionMatrix*mv; }',
   fragmentShader: 'varying vec3 vC; varying float vA; void main(){ vec2 d=gl_PointCoord-0.5; float r=dot(d,d); if(r>0.25) discard; float a=vA*(1.0-r*3.2); gl_FragColor=vec4(vC*a*1.25, a); }',
 });
+const fxLights: THREE.PointLight[] = [];
+export const fxQual = () => qual;
 const pts = new THREE.Points(pGeo, pMat); pts.frustumCulled = false; pts.renderOrder = 5; pts.layers.set(3); fxG.add(pts);
 const hexCache = new Map<string, [number, number, number]>();
 const rgb = (c: string): [number, number, number] => { let v = hexCache.get(c); if (v) return v; const s = c.length === 4 ? c.slice(1).split('').map(x => x + x).join('') : c.slice(1, 7); const n = parseInt(s, 16) || 0xffffff; v = [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; hexCache.set(c, v); return v; };
@@ -1645,7 +1706,7 @@ function poolGet(k: string, i: number, geo: THREE.BufferGeometry) {
   m.visible = true; return m;
 }
 const markM = new THREE.Mesh(new THREE.RingGeometry(.3, .42, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, depthWrite: false })); markM.renderOrder = 3; markM.layers.set(3); fxG.add(markM);
-export interface FxState { rings: { x: number; y: number; r: number; t: number; max: number; c: string; tele?: boolean }[]; slashes: { x: number; y: number; a: number; t: number }[]; bolts: { x: number; y: number; tx: number; ty: number; t: number; c: string }[]; parts: { x: number; y: number; life: number; max: number; c: string; s: number }[]; marker: { x: number; y: number; t: number } | null }
+export interface FxState { rings: { x: number; y: number; r: number; t: number; max: number; c: string; tele?: boolean }[]; slashes: { x: number; y: number; a: number; t: number }[]; bolts: { x: number; y: number; tx: number; ty: number; t: number; c: string }[]; parts: { x: number; y: number; life: number; max: number; c: string; s: number; z?: number; c2?: string; sg?: number; by?: number }[]; lights?: { x: number; y: number; c: string; r: number; t: number; max: number; i: number }[]; marker: { x: number; y: number; t: number } | null }
 export function syncFx(f: FxState) {
   let ri = 0, di = 0;
   for (const r of f.rings) { const u = r.t / r.max, k = r.tele ? u : .3 + u * .7;
@@ -1658,7 +1719,12 @@ export function syncFx(f: FxState) {
     const m = poolGet('bolt', bi, BOX), mt = m.material as THREE.MeshBasicMaterial; mt.color.set(b.c); mt.opacity = .95; m.position.set((hx + tx) / 2, 1, (hz + tz) / 2); m.scale.set(.09, .09, L); m.rotation.set(0, Math.atan2(hx - tx, hz - tz), 0);
     let h = boltHeads[bi]; if (!h) { h = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); h.scale.set(1.1, 1.1, 1); h.layers.set(3); fxG.add(h); boltHeads[bi] = h; } h.visible = true; (h.material as THREE.SpriteMaterial).map = tex(glowSprite(b.c.length === 7 ? b.c : '#ffffff')); h.position.set(hx, 1, hz); bi++; }
   for (let i = bi; i < pool.bolt.length; i++) { pool.bolt[i].visible = false; if (boltHeads[i]) boltHeads[i].visible = false; }
-  let n = 0; for (const p of f.parts as (FxState['parts'][number] & { by?: number })[]) { if (n >= PMAX) break; if (p.by === undefined) p.by = p.y + .55; const c = rgb(p.c), i = n * 3; pPos[i] = p.x; pPos[i + 1] = Math.max(.06, p.by - p.y); pPos[i + 2] = p.by; pCol[i] = c[0]; pCol[i + 1] = c[1]; pCol[i + 2] = c[2]; pSize[n] = p.s / 32 * 1.9; pAlpha[n] = 1 - p.life / p.max; n++; }
+  let n = 0; for (const p of f.parts) { if (n >= PMAX) break; if (p.by === undefined) p.by = p.y + .55; const u = p.life / p.max, c = rgb(p.c), i = n * 3; pPos[i] = p.x; pPos[i + 1] = Math.max(.06, p.by - p.y); pPos[i + 2] = p.by + (p.z ?? 0);
+    if (p.c2) { const d = rgb(p.c2); pCol[i] = c[0] + (d[0] - c[0]) * u; pCol[i + 1] = c[1] + (d[1] - c[1]) * u; pCol[i + 2] = c[2] + (d[2] - c[2]) * u; } else { pCol[i] = c[0]; pCol[i + 1] = c[1]; pCol[i + 2] = c[2]; }
+    pSize[n] = p.s / 32 * 1.9 * (p.sg === undefined ? 1 : 1 + (p.sg - 1) * u); pAlpha[n] = 1 - u; n++; }
+  // 0.64: luz de verdade nos impactos (fogo laranja, raio branco, gelo azul), só no gráfico alto; 3 luzes fixas para não recompilar os shaders
+  if (f.lights && (qual >= 2 || fxLights.length)) { if (!fxLights.length) for (let k = 0; k < 3; k++) { const L = new THREE.PointLight('#ffffff', 0, 6, 1.6); fxLights.push(L); fxG.add(L); }
+    const act = qual >= 2 ? f.lights.slice(-3) : []; fxLights.forEach((L, k) => { const l = act[k]; if (!l) { L.intensity = 0; return; } const u = l.t / l.max; L.color.set(l.c); L.distance = l.r; L.intensity = l.i * Math.pow(1 - u, 1.5); L.position.set(l.x, 1.3, l.y + .3); }); }
   pGeo.setDrawRange(0, n); for (const k of ['position', 'pcol', 'psize', 'palpha']) (pGeo.attributes[k] as THREE.BufferAttribute).needsUpdate = true;
   if (f.marker) { const u = f.marker.t / .5; markM.visible = true; markM.position.set(f.marker.x, .05, f.marker.y); markM.scale.setScalar(1.6 - u * .9); (markM.material as THREE.MeshBasicMaterial).opacity = 1 - u; } else markM.visible = false;
 }
@@ -1699,7 +1765,7 @@ export function render(ts: number, youPos: { x: number; y: number } | null) {
   if (iconQ.length) iconTick();
   if (lavaTex) lavaTex.offset.set(ts / 90000, Math.sin(ts / 7000) * .015 + ts / 140000);
   if (cloudTex) cloudTex.offset.set(ts / 160000, ts / 230000); if (cloudPuffs) cloudPuffs.position.set(Math.sin(ts / 9000) * .3, Math.sin(ts / 3000) * .04, Math.cos(ts / 11000) * .2);
-  for (const p of portalFx) { p.disc.rotation.z = ts / 900; p.ring.rotation.z = -ts / 420; (p.disc.material as THREE.MeshBasicMaterial).opacity = .75 + Math.sin(ts / 300) * .2; }
+  for (const p of portalFx) { p.disc.rotation.z = ts / 900; p.ring.rotation.z = -ts / 420; if (p.ring2) p.ring2.rotation.z = ts / 260; (p.disc.material as THREE.MeshBasicMaterial).opacity = .75 + Math.sin(ts / 300) * .2; }
   for (const g of glowSprites) { const k = (g.s.userData.base ??= g.s.scale.x) * (1 + Math.sin(ts / 260 + g.ph) * .06); g.s.scale.set(k, k, 1); }
   if (trapSpikes) { const up = trapUp(Date.now()); if (up !== trapUpNow) { trapUpNow = up; trapSpikes.position.y = up ? .2 : -.24; } }
   const ndt = npcTs ? Math.min(.1, (ts - npcTs) / 1000) : 0; npcTs = ts;
