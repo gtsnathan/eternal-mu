@@ -115,6 +115,11 @@ function authBox(msg = '') {
   f.onsubmit = async e => { e.preventDefault(); const d = new FormData(f), v: any = Object.fromEntries(d); if (regMode) v.terms = d.get('terms') === 'on'; try { await api(regMode ? 'register' : 'login', v); regMode = false; await account(); location.hash = 'conta'; show('conta'); } catch (x: any) { m.textContent = x.message; } };
   box.append(f);
 }
+// Bonecos 3D (iguais aos do jogo) no lugar do desenho antigo: o código 3D fica em preview3d.js, baixado só quando precisa.
+let want3d: { el: HTMLElement; cls: string; hc: number; hs: number; gear: Record<string, string> }[] = [];
+let p3d: Promise<void> | null = null;
+function load3d() { return p3d ??= new Promise<void>((res, rej) => { const s = document.createElement('script'); s.src = '/preview3d.js?v=' + VERSION; s.onload = () => res(); s.onerror = () => { p3d = null; rej(); }; document.head.append(s); }); }
+function draw3d() { const list = want3d; want3d = []; if (!list.length) return; load3d().then(() => (window as any).EMU3D?.renderAll(list)).catch(() => { /* fica o desenho antigo */ }); }
 function charCard(c: any, reload: () => void) {
   const card = el('article', 'char'), cv = document.createElement('canvas'); cv.width = 200; cv.height = 230; const g = cv.getContext('2d')!, s = 3, wk = c.gear.wings as string | undefined, f = heroSprites(lookFromGear(c.class, HAIR_COLORS[c.hair_color], c.hair_style, c.gear))[0][0];
   if (wk && ITEMS[wk]) { const wf = wingSprites(ITEMS[wk].cls!, ITEMS[wk].wtier!)[2]; g.imageSmoothingEnabled = true; g.drawImage(wf, 100 - wf.width / 2 * s / 2, 210 - (27 + WING_ROOT) * s, wf.width / 2 * s, wf.height / 2 * s); } g.imageSmoothingEnabled = false; g.drawImage(hdOf(f), 100 - FRAME_W * s / 2, 210 - FRAME_H * s + 6 * s, FRAME_W * s, FRAME_H * s);
@@ -122,7 +127,7 @@ function charCard(c: any, reload: () => void) {
   const left = el('div', 'pts'); const add: Record<string, number> = { str: 0, agi: 0, vit: 0, ene: 0 }, used = () => add.str + add.agi + add.vit + add.ene, sync = () => { left.textContent = `Pontos livres: ${fmt(c.points - used())}`; for (const k in add) { (rows[k].querySelector('input') as HTMLInputElement).value = String(add[k]); rows[k].querySelector('b')!.textContent = fmt(c[k] + add[k]); } (go as HTMLButtonElement).disabled = !used(); };
   const go = el('button', 'gold', 'Aplicar pontos'), rows: Record<string, HTMLElement> = {}, m = el('div', 'err'); info.append(left);
   for (const [k, n] of [['str', 'Força'], ['agi', 'Agilidade'], ['vit', 'Vitalidade'], ['ene', 'Energia']]) { const r = el('div', 'stat'); r.append(el('span', '', n), el('b', '', fmt(c[k]))); const i = document.createElement('input'); i.type = 'number'; i.min = '0'; i.value = '0'; i.setAttribute('aria-label', n); i.oninput = () => { const other = used() - add[k]; add[k] = Math.max(0, Math.min(c.points - other, Math.floor(+i.value) || 0)); sync(); }; r.append(i); for (const q of [10, 100]) { const b = el('button', 'mini', `+${q}`) as HTMLButtonElement; b.type = 'button'; b.onclick = () => { add[k] += Math.min(q, c.points - used()); sync(); }; r.append(b); } const mx = el('button', 'mini', 'Máx') as HTMLButtonElement; mx.type = 'button'; mx.onclick = () => { add[k] += c.points - used(); sync(); }; r.append(mx); rows[k] = r; info.append(r); }
-  go.onclick = async () => { m.className = 'err'; m.textContent = ''; try { await api(`characters/${c.id}/points`, add); reload(); } catch (x: any) { m.textContent = x.message; } }; const foot = el('div', 'foot'); foot.append(go); info.append(foot, m); card.append(cv, info); sync(); return card;
+  go.onclick = async () => { m.className = 'err'; m.textContent = ''; try { await api(`characters/${c.id}/points`, add); reload(); } catch (x: any) { m.textContent = x.message; } }; const foot = el('div', 'foot'); foot.append(go); info.append(foot, m); card.append(cv, info); sync(); want3d.push({ el: cv, cls: c.class, hc: c.hair_color, hs: c.hair_style, gear: c.gear ?? {} }); return card;
 }
 function pwBox() {
   const d = el('details', 'pwb'), f = el('form') as HTMLFormElement, m = el('div', 'err'), inp = (n: string, ph: string, ac: AutoFill) => { const i = document.createElement('input'); i.name = n; i.type = 'password'; i.placeholder = ph; i.required = true; i.autocomplete = ac; return i; }, b = el('button', 'gold', 'Salvar nova senha');
@@ -133,7 +138,7 @@ function pwBox() {
 async function account() {
   let me: any; try { me = await api('site/characters'); } catch { $('#acc').replaceChildren(el('p', 'dim', 'Entre com sua conta na coluna ao lado para ver seus personagens e distribuir pontos.')); $('#nav-out').style.display = 'none'; document.body.classList.remove('logged'); authBox(); return; }
   $('#nav-out').style.display = ''; document.body.classList.add('logged'); const box = $('#auth'); box.replaceChildren(el('h3', '', `Olá, ${me.username}`)); const play = el('a', 'gold', 'Jogar agora') as HTMLAnchorElement; play.href = '/jogar'; const out = el('button', 'lnk', 'Sair'); out.onclick = logout; box.append(play); if (me.admin) { const a = el('a', 'lnk', 'Painel Admin') as HTMLAnchorElement; a.href = '/admin'; box.append(a); } box.append(out);
-  const list = $('#acc'); list.replaceChildren(pwBox()); if (!me.characters.length) { const a = el('a', 'gold', 'Criar personagem no jogo') as HTMLAnchorElement; a.href = '/jogar'; list.append(el('p', 'dim', 'Você ainda não tem personagens.'), a); return; } for (const c of me.characters) list.append(charCard(c, account));
+  const list = $('#acc'); list.replaceChildren(pwBox()); if (!me.characters.length) { const a = el('a', 'gold', 'Criar personagem no jogo') as HTMLAnchorElement; a.href = '/jogar'; list.append(el('p', 'dim', 'Você ainda não tem personagens.'), a); return; } want3d = []; for (const c of me.characters) list.append(charCard(c, account)); draw3d();
 }
 async function logout() { await api('logout', {}).catch(() => {}); await account(); }
 $('#nav-out').onclick = logout;

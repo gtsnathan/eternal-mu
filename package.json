@@ -3,7 +3,7 @@
   "version": "0.58.0",
   "private": true,
   "scripts": {
-    "build": "esbuild client/main.ts --bundle --minify --target=es2020 --outfile=public/game.js && esbuild client/site.ts --bundle --minify --target=es2020 --outfile=public/site.js && node scripts/stamp.mjs",
+    "build": "esbuild client/main.ts --bundle --minify --target=es2020 --outfile=public/game.js && esbuild client/site.ts --bundle --minify --target=es2020 --outfile=public/site.js && esbuild client/preview3d.ts --bundle --minify --target=es2020 --outfile=public/preview3d.js && node scripts/stamp.mjs",
     "dev": "npm run build && wrangler d1 migrations apply eternal-mu --local && wrangler dev",
     "deploy": "npm run build && wrangler d1 migrations apply eternal-mu --remote && wrangler deploy",
     "typecheck": "tsc --noEmit"

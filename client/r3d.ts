@@ -1356,3 +1356,15 @@ function drawLayers() {
   r.autoClear = true; S.background = bg; cam.layers.set(0);
 }
 
+
+// ---------- boneco para o site (aba Minha conta) ----------
+/** Mesmo boneco do jogo, com o equipamento, as asas e a montaria (Fenrir ou dragão), pronto para pôr numa cena própria.
+ *  Pets que não são montaria ficam ao lado. Devolve null se os modelos ainda não carregaram. */
+export function heroForSite(look: Look, wings?: string | null, pet?: string | null): { g: THREE.Group; h: number } | null {
+  if (!MD.modelsReady()) return null;
+  const md = build({ id: -1, k: 'p', info: { wings: wings ?? null, pet: pet ?? null }, x: 0, y: 0, hp: 1, dir: 0, moving: false, anim: 0, atkUntil: 0 }, look);
+  const g = new THREE.Group(); g.add(md.g);
+  if (md.pup) { md.pup.mixer.setTime(0); MD.play(md.pup, 'Idle', { fade: 0 }); md.pup.mixer.update(.8); if (md.mount) ridePose(md.pup); }
+  if (md.pet) { md.pet.g.removeFromParent(); md.pet.shadow.removeFromParent(); md.pet.g.position.set(.95, md.pet.fly ? .7 : 0, -.2); g.add(md.pet.g); }
+  return { g, h: md.h };
+}
