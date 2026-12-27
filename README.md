@@ -1,4 +1,4 @@
-# Eternal MU · versão 0.57
+# Eternal MU · versão 0.58
 
 MMORPG em 3D (Three.js) com servidor autoritativo em Cloudflare Workers, Durable Objects (um por mapa) e D1.
 
@@ -66,6 +66,11 @@ O painel edita taxas de XP, moedas, drops e joias, cada monstro, as chances das 
 - `migrations/`: esquema do banco
 
 Depois de alterar `client/` ou `shared/`, rode `npm run build`.
+
+## Novidades da 0.58
+
+- Equipamento visível no boneco, ícones do inventário feitos dos modelos 3D, lobos de verdade, sapo de verdade, Fenrir e dragão chinês como montaria.
+- Menos drops e nomes no chão, 40% menos XP por monstro, cursores novos no PC.
 
 ## Novidades da 0.57
 

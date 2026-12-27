@@ -281,6 +281,7 @@ function makeCell(i: ItemInst | undefined, click: () => void, label = '') {
   else { c.textContent = label; c.onclick = click; } // espaço vazio também recebe toque (destino ao mover item)
   return c;
 }
+R3.onIconsReady(() => { if ($('#w-inv').style.display === 'block') renderInv(); if (shop) { shopKey = ''; renderShop(); } });
 function renderInv() {
   const gear = $('#gear'), grid = $('#grid'); gear.replaceChildren(); grid.replaceChildren();
   if (selItem && !items.some(x => x.id === selItem)) selItem = null; for (const id of [...trashSel]) if (!items.some(x => x.id === id && !x.equip)) trashSel.delete(id);
@@ -700,9 +701,29 @@ function mobAt(_wx: number, _wy: number) { const foe = duelWith ? ents.get(duelW
 function selectSkill(n: number) { activeSkill = n; document.querySelectorAll<HTMLElement>('[data-sk]').forEach(b => b.classList.toggle('sel', +b.dataset.sk! === n)); }
 selectSkill(1);
 canvas.addEventListener('contextmenu', e => e.preventDefault());
-function pixelCursor(c1: string, c2: string, attack: boolean) { const c = cv(32, 32), x = c.getContext('2d')!, r = (a: number, b: number, w: number, h: number, k: string) => { x.fillStyle = k; x.fillRect(a, b, w, h); }; for (let i = 0; i < 14; i++) { r(2 + i, 2 + i, 4, 3, '#1a1426'); r(3 + i, 3 + i, 2, 1, i < 3 ? '#fff' : c1); } for (let i = 0; i < 6; i++) r(9 + i, 19 - i, 2, 2, c2); r(16, 17, 6, 3, '#6b4a2b'); r(20, 19, 3, 6, '#6b4a2b'); return `url(${c.toDataURL()}) 2 2, ${attack ? 'crosshair' : 'default'}`; }
-const curNormal = pixelCursor('#e8dfc9', '#e9c46a', false), curAttack = pixelCursor('#ff6b5a', '#ff9d3c', true); let curAtk: boolean | null = null, curCheck = 0;
-canvas.addEventListener('pointermove', e => { curX = e.clientX; curY = e.clientY; const n = performance.now(); if (n > curCheck && map) { curCheck = n + 60; const w = toWorld(e.clientX, e.clientY), at = !!mobAt(w.x, w.y); if (at !== curAtk) { curAtk = at; canvas.style.cursor = at ? curAttack : curNormal; } } });
+/** Cursores do jogo no PC (0.57): mãozinha apontando; espada sobre monstro; mão aberta sobre item; balão sobre NPC. */
+function drawCursor(kind: 'n' | 'a' | 'i' | 't'): string {
+  const c = cv(32, 32), x = c.getContext('2d')!; x.lineJoin = 'round'; x.lineCap = 'round';
+  const path = (pts: number[][], fill: string | CanvasGradient, stroke = '#1a1222', w = 2) => { x.beginPath(); pts.forEach(([a, b], k) => k ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); x.fillStyle = fill; x.fill(); x.strokeStyle = stroke; x.lineWidth = w; x.stroke(); };
+  const gold = x.createLinearGradient(0, 0, 20, 24); gold.addColorStop(0, '#fff3c4'); gold.addColorStop(.5, '#e9c46a'); gold.addColorStop(1, '#a8741a');
+  if (kind === 'n') { // mãozinha com o dedo apontando, com punho dourado
+    const sk = x.createLinearGradient(4, 2, 24, 30); sk.addColorStop(0, '#fff4e2'); sk.addColorStop(1, '#e0b088');
+    path([[7, 3], [10, 1.5], [12.5, 3], [12.5, 12], [15, 11], [17.5, 12.5], [20, 12], [22.5, 13.5], [25, 13.5], [27, 15.5], [27, 23], [23, 29], [12, 29], [6, 21], [3.5, 16], [5, 14], [8, 16], [7.5, 4]], sk);
+    x.strokeStyle = '#1a1222'; x.lineWidth = 1.2; for (const k of [17.5, 22.5]) { x.beginPath(); x.moveTo(k, 13); x.lineTo(k, 18); x.stroke(); }
+    path([[11, 26], [24, 26], [23, 30.5], [12, 30.5]], gold, '#1a1222', 1.5); x.fillStyle = '#ffffffb0'; x.fillRect(8.5, 4, 1.5, 7); }
+  else if (kind === 'a') { x.shadowColor = '#ff4a2a'; x.shadowBlur = 6; const bl = x.createLinearGradient(2, 2, 20, 20); bl.addColorStop(0, '#ffffff'); bl.addColorStop(1, '#9aa8bc');
+    path([[2, 2], [7, 3], [21, 17], [17, 21], [3, 7]], bl); x.shadowBlur = 0; path([[15, 23], [23, 15], [25, 17], [17, 25]], gold); path([[20, 22], [22, 20], [28, 26], [26, 28]], '#6b3a1e'); x.fillStyle = '#e9c46a'; x.beginPath(); x.arc(28.5, 28.5, 2.5, 0, 7); x.fill(); x.strokeStyle = '#1a1222'; x.lineWidth = 1.2; x.stroke(); }
+  else if (kind === 'i') { const sk = x.createLinearGradient(6, 6, 24, 28); sk.addColorStop(0, '#fff0d8'); sk.addColorStop(1, '#d8a878'); path([[8, 14], [8, 6], [11, 5], [12, 12], [12, 4], [15, 3], [16, 12], [16, 5], [19, 5], [20, 13], [20, 8], [23, 8], [24, 17], [21, 27], [12, 28], [7, 20], [4, 15], [6, 13]], sk); x.fillStyle = '#ffd76a'; x.beginPath(); x.arc(25, 6, 3.5, 0, 7); x.fill(); x.strokeStyle = '#1a1222'; x.lineWidth = 1.2; x.stroke(); }
+  else { x.beginPath(); x.ellipse(17, 12, 13, 9, 0, 0, 7); x.fillStyle = '#fff8e8'; x.fill(); x.strokeStyle = '#1a1222'; x.lineWidth = 2; x.stroke(); path([[8, 18], [4, 27], [14, 20]], '#fff8e8'); x.fillStyle = '#7a5a2a'; for (const k of [11, 17, 23]) { x.beginPath(); x.arc(k, 12, 1.8, 0, 7); x.fill(); } }
+  const hot = kind === 'n' ? '9 2' : kind === 'a' ? '2 2' : kind === 'i' ? '14 14' : '4 27';
+  return `url(${c.toDataURL()}) ${hot}, ${kind === 'a' ? 'crosshair' : kind === 'i' ? 'pointer' : 'default'}`;
+}
+const CURS = { n: drawCursor('n'), a: drawCursor('a'), i: drawCursor('i'), t: drawCursor('t') }; let curKind = '', curCheck = 0;
+canvas.addEventListener('pointermove', e => { curX = e.clientX; curY = e.clientY; const n = performance.now(); if (n > curCheck && map) { curCheck = n + 60; const w = toWorld(e.clientX, e.clientY);
+  let k: keyof typeof CURS = mobAt(w.x, w.y) ? 'a' : 'n';
+  if (k === 'n') { for (const en of ents.values()) if (en.k === 'd' && scrD(en.x, .4, en.y) < .7) { k = 'i'; break; } }
+  if (k === 'n') { for (const np of map.npcs) if (scrD(np.x, 1, np.y) < 1.1) { k = 't'; break; } }
+  if (k !== curKind) { curKind = k; canvas.style.cursor = CURS[k]; } } });
 addEventListener('pointerup', () => { holding = false; holdAtk = false; holdSkill = false; });
 canvas.addEventListener('pointerdown', e => {
   if (!map || !running) return;
@@ -863,7 +884,10 @@ function frame(ts: number) {
   for (const p of map.portals) { const [X, Y, ok] = P(p.x, 3.35, p.y); if (!ok) continue; label(X, Y, p.mr ? `👑 ${p.label} (MR ${p.mr})` : p.y > 30 && map.id === 'solmira' ? `👑 ${p.label} (Nv ${p.lvl})` : `» ${p.label}${p.lvl ? ` (Nv ${p.lvl})` : ''}`, me && (p.lvl && me.level < p.lvl || p.mr && (me.mr ?? 0) < p.mr) ? '#ff9b8e' : p.mr || p.y > 30 && map.id === 'solmira' ? '#ffd76a' : '#d6bcff'); }
   for (const e of [...ents.values()].filter(x => x.id !== you).concat(ents.get(you) ?? [])) { // o seu nome e sua vida por último: nunca ficam por baixo das barras dos monstros
     if (e.k === 's') continue;
-    if (e.k === 'd') { const [X, Y, ok] = P(e.x, 1.25, e.y); if (!ok) continue; label(X, Y, e.info.key ? `${cmpItem({ key: e.info.key, rarity: e.info.rarity })?.arrow === '▲' ? '▲ ' : ''}${ITEMS[e.info.key].name}${e.info.pl ? ` +${e.info.pl}` : ''}${e.info.rarity >= 2 ? ` · ${RARITY[e.info.rarity].name}` : ''}` : `${e.info.gold} moedas`, e.info.key ? (ITEMS[e.info.key].set ? '#ffd76a' : e.info.rarity ? RARITY[e.info.rarity].color : (e.info.pl ?? 0) >= 9 ? '#ffb5f0' : (e.info.pl ?? 0) >= 5 ? '#bfe3ff' : RARITY[0].color) : '#f0d27a'); continue; }
+    if (e.k === 'd') { // nome só de itens especiais, ou de qualquer item bem perto de você (0.57): a tela não fica coberta de nomes
+      const dd = e.info.key ? ITEMS[e.info.key] : null, special = !!dd && (!!dd.set || (e.info.rarity ?? 0) > 0 || (e.info.pl ?? 0) >= 7 || ['box', 'jewel', 'wings', 'pack', 'pet'].includes(dd.kind) || (dd.price ?? 0) >= 10000), meE = ents.get(you);
+      if (!special && !(meE && Math.hypot(e.x - meE.x, e.y - meE.y) < 2.6)) continue;
+      const [X, Y, ok] = P(e.x, 1.05, e.y); if (!ok) continue; label(X, Y, e.info.key ? `${cmpItem({ key: e.info.key, rarity: e.info.rarity })?.arrow === '▲' ? '▲ ' : ''}${ITEMS[e.info.key].name}${e.info.pl ? ` +${e.info.pl}` : ''}${e.info.rarity >= 2 ? ` · ${RARITY[e.info.rarity].name}` : ''}` : `${e.info.gold} moedas`, e.info.key ? (ITEMS[e.info.key].set ? '#ffd76a' : e.info.rarity ? RARITY[e.info.rarity].color : (e.info.pl ?? 0) >= 9 ? '#ffb5f0' : (e.info.pl ?? 0) >= 5 ? '#bfe3ff' : RARITY[0].color) : '#f0d27a'); continue; }
     const [X, Y, ok] = P(e.x, R3.headH(e.id) + .22, e.y); if (!ok) continue; const boss = e.k === 'm' && MOBS[e.info.mob].boss, bw = boss ? 72 : 32;
     if (e.k === 'p' && e.info.ti) label(X, Y - 19, `✦ ${e.info.ti} ✦`, '#ffd76a');
     if (e.k === 'p' || e.id === target || boss || e.info.g) label(X, Y - 6, e.k === 'p' ? `${e.info.gt ? `«${e.info.gt}» ` : ''}${e.info.res || e.info.mr ? `[${fmtRes(e.info.res, e.info.mr)}] ` : ''}${e.info.name}` : `${e.info.g ? '★ ' : e.info.wb ? '☠ ' : ''}${MOBS[e.info.mob].name}${e.info.g ? ' Dourado' : e.info.wb ? ' Desperto' : ''} Nv${MOBS[e.info.mob].level}`, e.id === target ? '#ffd24a' : e.k === 'p' ? '#fff' : e.info.g ? '#ffe08a' : e.info.wb ? '#ff6a4a' : '#ffb4a8');

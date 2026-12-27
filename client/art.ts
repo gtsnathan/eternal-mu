@@ -681,9 +681,14 @@ export const mobSize = (k: string) => ({ bogtoad: 44, venomspider: 54, swamphag:
 // ---------- ícones ----------
 const iconCache = new Map<string, Cv>();
 /** Desenha uma arte pintada (Canva) centralizada num quadro de n×n pixels, sem distorcer. */
-function fitArt(im: HTMLImageElement, n: number): Cv {
+function fitArt(im: HTMLImageElement | Cv, n: number): Cv {
   const c = cv(n, n), g = ctx(c), s = Math.min((n - 2) / im.width, (n - 2) / im.height), w = im.width * s, h = im.height * s;
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(im, (n - w) / 2, (n - h) / 2, w, h); noHd.add(c); return c;
+}
+/** Ícone renderizado do modelo 3D (0.58): troca o desenho de pixel do item por uma imagem do modelo, com versões 2× e 3× nítidas. */
+export const iconArtVer = { n: 0 };
+export function setIconArt(key: string, big: Cv) {
+  const c = fitArt(big, 28); noHd.delete(c); hdCache.set(c, fitArt(big, 56)); hd3Cache.set(c, fitArt(big, 84)); iconCache.set(key, c); iconArtVer.n++;
 }
 export function icon(key: string | null): Cv {
   const wa = key ? weaponArt(key) : null, k = (key ?? 'gold') + (wa ? '|art' : ''); let c = iconCache.get(k); if (c) return c;
