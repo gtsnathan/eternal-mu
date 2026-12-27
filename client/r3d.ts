@@ -215,6 +215,19 @@ function pal(id: string): Pal {
 interface LightSrc { x: number; y: number; z: number; c: string; r: number; night: boolean }
 let lights: LightSrc[] = [], glowSprites: { s: THREE.Sprite; base: number; night: boolean; ph: number }[] = [];
 let waterMats: { m: THREE.Material & { map: THREE.Texture | null }; frames: THREE.Texture[] }[] = [];
+/** Lava lisa e sem emenda: fundo vermelho-escuro, poças e veios brilhando e placas de crosta escura com rachaduras acesas. */
+function lavaTexture() {
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d')!; let sd = 1234567; const r = () => { sd = (sd + 0x6D2B79F5) | 0; let t = Math.imul(sd ^ (sd >>> 15), 1 | sd); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const wrap = (f: (dx: number, dy: number) => void) => { for (const dx of [-N, 0, N]) for (const dy of [-N, 0, N]) f(dx, dy); };
+  g.fillStyle = '#a8280a'; g.fillRect(0, 0, N, N);
+  for (let i = 0; i < 40; i++) { const x = r() * N, y = r() * N, rad = 16 + r() * 40, col = ['#ff6a12', '#ff8a1e', '#ffb43a', '#e8400c'][r() * 4 | 0];
+    wrap((dx, dy) => { const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(168,40,10,0)'); g.fillStyle = gr; g.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2); }); }
+  for (let i = 0; i < 11; i++) { const x = r() * N, y = r() * N, rad = 16 + r() * 22, n = 6 + (r() * 3 | 0), pts: number[][] = [];
+    for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2, rr = rad * (.65 + r() * .4); pts.push([Math.cos(a) * rr, Math.sin(a) * rr]); }
+    wrap((dx, dy) => { g.beginPath(); pts.forEach(([px, py], k) => k ? g.lineTo(x + dx + px, y + dy + py) : g.moveTo(x + dx + px, y + dy + py)); g.closePath(); g.fillStyle = 'rgba(46,14,8,.85)'; g.fill(); g.strokeStyle = 'rgba(255,190,70,.8)'; g.lineWidth = 2.5; g.stroke(); }); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t;
+}
+let lavaTex: THREE.Texture | null = null;
 let cloudTex: THREE.Texture | null = null, cloudPuffs: THREE.InstancedMesh | null = null;
 let portalFx: { disc: THREE.Mesh; ring: THREE.Mesh }[] = [], trapSpikes: THREE.InstancedMesh | null = null, trapUpNow = false;
 let npcM: { m: Mdl; n: Npc }[] = [];
@@ -226,7 +239,7 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
   // limpa o mapa anterior
   for (const d of disposables) d.dispose(); disposables.length = 0;
   for (const n of npcM) disposeMdl(n.m); npcM = []; npcBuilt = { m, npcLook, ver: MD.modelsVer };
-  mapG.clear(); lights = []; glowSprites = []; waterMats = []; cloudTex = null; cloudPuffs = null; portalFx = []; trapSpikes = null; curMap = m;
+  mapG.clear(); lights = []; glowSprites = []; waterMats = []; lavaTex = null; cloudTex = null; cloudPuffs = null; portalFx = []; trapSpikes = null; curMap = m;
   const CH = 12, P = pal(m.id);
   // chão: a pixel art do jogo 2D vira a textura de cada bloco 12×12
   for (let cy = 0; cy * CH < m.h; cy++) for (let cx = 0; cx * CH < m.w; cx++) {
@@ -255,11 +268,14 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
     } }
   for (const tt of [T.WATER, T.LAVA]) {
     const pos: number[] = [], uv: number[] = [], y = tt === T.CLOUD ? -0.02 : -0.06;
-    for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) if (m.tiles[j * m.w + i] === tt) { pos.push(i, y, j, i, y, j + 1, i + 1, y, j + 1, i, y, j, i + 1, y, j + 1, i + 1, y, j); uv.push(0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1); }
+    const L = tt === T.LAVA, U = .25; // lava (0.58.2): textura lisa que cobre 4x4 quadrados, sem repetir o desenho em cada quadrado
+    for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) if (m.tiles[j * m.w + i] === tt) { pos.push(i, y, j, i, y, j + 1, i + 1, y, j + 1, i, y, j, i + 1, y, j + 1, i + 1, y, j); if (L) uv.push(i * U, j * U, i * U, (j + 1) * U, (i + 1) * U, (j + 1) * U, i * U, j * U, (i + 1) * U, (j + 1) * U, (i + 1) * U, j * U); else uv.push(0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1); }
     if (!pos.length) continue;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
+    if (L) { const lt = lavaTexture(); lavaTex = lt; const mt = new THREE.MeshBasicMaterial({ map: lt }); disposables.push(g, mt, lt); const me = new THREE.Mesh(g, mt); mapG.add(me);
+      for (let j = 0; j < m.h; j += 4) for (let i = 0; i < m.w; i += 4) if (m.tiles[j * m.w + i] === T.LAVA) lights.push({ x: i + .5, y: .4, z: j + .5, c: '#ff5a1c', r: 3.6, night: false }); continue; }
     const frames = [0, 1, 2, 3].map(f => tex(tile(tt, 0, f))); for (const f of frames) if (f.magFilter !== THREE.LinearFilter) { f.magFilter = THREE.LinearFilter; f.needsUpdate = true; }
-    const mt = tt === T.LAVA ? new THREE.MeshBasicMaterial({ map: frames[0] }) : new THREE.MeshLambertMaterial({ map: frames[0] });
+    const mt = new THREE.MeshLambertMaterial({ map: frames[0] });
     disposables.push(g, mt); waterMats.push({ m: mt as any, frames });
     const me = new THREE.Mesh(g, mt); me.receiveShadow = true; mapG.add(me);
     if (tt === T.LAVA) for (let j = 0; j < m.h; j += 4) for (let i = 0; i < m.w; i += 4) if (m.tiles[j * m.w + i] === T.LAVA) lights.push({ x: i + .5, y: .4, z: j + .5, c: '#ff5a1c', r: 3.6, night: false });
@@ -1556,6 +1572,7 @@ export function render(ts: number, youPos: { x: number; y: number } | null) {
   if (!R) return;
   const f = Math.floor(ts / 260) % 4; for (const w of waterMats) if (w.m.map !== w.frames[f]) w.m.map = w.frames[f];
   if (iconQ.length) iconTick();
+  if (lavaTex) lavaTex.offset.set(ts / 90000, Math.sin(ts / 7000) * .015 + ts / 140000);
   if (cloudTex) cloudTex.offset.set(ts / 160000, ts / 230000); if (cloudPuffs) cloudPuffs.position.set(Math.sin(ts / 9000) * .3, Math.sin(ts / 3000) * .04, Math.cos(ts / 11000) * .2);
   for (const p of portalFx) { p.disc.rotation.z = ts / 900; p.ring.rotation.z = -ts / 420; (p.disc.material as THREE.MeshBasicMaterial).opacity = .75 + Math.sin(ts / 300) * .2; }
   for (const g of glowSprites) { const k = (g.s.userData.base ??= g.s.scale.x) * (1 + Math.sin(ts / 260 + g.ph) * .06); g.s.scale.set(k, k, 1); }
