@@ -105,6 +105,13 @@ export const WING_TIER = [{ name: 'Noviças', lvl: 20, def: 15, hp: 100, atk: .1
 const WING_ITEMS: ItemDef[] = Object.entries(WING_THEME).flatMap(([c, t]) => WING_TIER.map((w, i) => ({ key: `wing_${c}_${i}`, name: `Asas ${w.name} ${t.name}`, kind: 'wings' as const, lvl: w.lvl, price: w.price, def: w.def, hp: w.hp, tint: t.c, blade: t.c2, cls: c, wtier: i })));
 // Pets: companheiros que seguem o jogador, dão bônus e recolhem os itens caídos por perto
 export const PET_LOOT_RADIUS = 4.5;
+/** 0.63: poder das montarias. Dispara sozinho a cada cd ms enquanto o cavaleiro luta (também no AUTO), em todos os monstros a até r tiles.
+ *  Dano de cada pulso = ataque do personagem × mult (com crítico); até n monstros. */
+export interface MountPower { name: string; desc: string; cd: number; r: number; mult: number; n: number; pulses: number; slow?: number; color: string }
+export const MOUNT_POWER: Record<string, MountPower> = {
+  pet_fenrir: { name: 'Fúria do Trovão', desc: 'raios elétricos saem da Fenrir e acertam todos os monstros em volta, deixando-os lentos', cd: 9000, r: 3.5, mult: 1.4, n: 8, pulses: 1, slow: 2000, color: '#8fe0ff' },
+  pet_dragon: { name: 'Redemoinho de Fogo', desc: 'o dragão gira e solta um anel de fogo duas vezes em volta, queimando todos os monstros perto', cd: 10000, r: 4, mult: 1, n: 10, pulses: 2, color: '#ff7a2c' },
+};
 export const PET_ITEMS: ItemDef[] = [
   { key: 'pet_angel', name: 'Anjo Guardião', kind: 'pet', lvl: 1, price: 100000, tint: '#f4f1ff', blade: '#ffe08a', pet: { abs: .08, hp: 150 } },
   { key: 'pet_imp', name: 'Diabinho', kind: 'pet', lvl: 40, price: 1000000, tint: '#d8323a', blade: '#ffcf3a', pet: { atk: .15 } },

@@ -1,4 +1,4 @@
-import { jewelChance, skillReach, ARENA_TICKET_PRICE, rollPlus, canPlus, adminItem, adminSet, goodFactor, excChance, ancChance, PET_RECIPES, PET_LOOT_RADIUS, GUILD_LVL, GUILD_GOLD, GUILD_MAX, GUILD_XP, GUILD_XP_MAX, GUILD_COLORS, cleanGuildName, validGuildName, validGuildTag, masterNext, MR_RESETS, MR_GOLD, MR_POINTS, MASTER_RESETS, MASTER_MAX, MASTER_NODE_MAX, MASTER_NODES, JEWEL_PACKS, WING_TIER, WING_RECIPES, EXC_ARMOR, EXC_WEAPON, cleanSettings, DEFAULT_SETTINGS, Settings, SETS, SET_PIECES, canWield, JEWELS, isStack, STACK_MAX, classOf, CONFIG, derive, ItemInst, ITEMS, MOBS, MobDef, rollDamage, SHOPS, SLOTS, sellPrice, xpToNext, Slot, RARITY } from '../shared/data';
+import { MOUNT_POWER, jewelChance, skillReach, ARENA_TICKET_PRICE, rollPlus, canPlus, adminItem, adminSet, goodFactor, excChance, ancChance, PET_RECIPES, PET_LOOT_RADIUS, GUILD_LVL, GUILD_GOLD, GUILD_MAX, GUILD_XP, GUILD_XP_MAX, GUILD_COLORS, cleanGuildName, validGuildName, validGuildTag, masterNext, MR_RESETS, MR_GOLD, MR_POINTS, MASTER_RESETS, MASTER_MAX, MASTER_NODE_MAX, MASTER_NODES, JEWEL_PACKS, WING_TIER, WING_RECIPES, EXC_ARMOR, EXC_WEAPON, cleanSettings, DEFAULT_SETTINGS, Settings, SETS, SET_PIECES, canWield, JEWELS, isStack, STACK_MAX, classOf, CONFIG, derive, ItemInst, ITEMS, MOBS, MobDef, rollDamage, SHOPS, SLOTS, sellPrice, xpToNext, Slot, RARITY } from '../shared/data';
 import { quests } from '../shared/quests';
 import { ACHIEVEMENTS, ACH, parseAch, type AchState, dayNum, LOGIN_REWARDS, dailyTasks, dailyGold } from '../shared/achievements';
 import { worldBoss, WB_LIFE, WB_WARN, WB_HP, WB_DMG, arenaAt, AR_LIFE, AR_WAVES } from '../shared/events';
@@ -6,7 +6,7 @@ import { trapUp, blocked, findPath, GameMap, getMap, isSolid, MAP_IDS, step, tra
 
 type Pt = { x: number; y: number };
 interface Player extends Pt {
-  accountId: number; eid: number; charId: number; ws: CfWebSocket; name: string; resets: number; mr: number; ml: number; ach: AchState; achCol: boolean; lootOff?: boolean; lootJewels?: boolean; wantDrop?: number; guildId?: number; gRank?: number; ginvite?: { gid: number; until: number } | null; duel?: { with: number; until: number } | null; duelFrom?: { from: number; until: number } | null; dbPos: Map<string, string>; newAt: Map<string, number>; delta: boolean; lastE: Map<number, string>; idleSnaps: number; quest: { id: string; have: number } | null; questCol: boolean; savedQuest: string; mxp: number; mpts: number; mtree: Record<string, number>; buffAtk: number; buffDef: number; maxHpC: number; streak: number; streakUntil: number; trade: Trade | null; tradeFrom: { from: number; until: number } | null; cls: string; partyId: number; invite: { from: number; until: number } | null; hairColor: number; hairStyle: number;
+  nextMount?: number; accountId: number; eid: number; charId: number; ws: CfWebSocket; name: string; resets: number; mr: number; ml: number; ach: AchState; achCol: boolean; lootOff?: boolean; lootJewels?: boolean; wantDrop?: number; guildId?: number; gRank?: number; ginvite?: { gid: number; until: number } | null; duel?: { with: number; until: number } | null; duelFrom?: { from: number; until: number } | null; dbPos: Map<string, string>; newAt: Map<string, number>; delta: boolean; lastE: Map<number, string>; idleSnaps: number; quest: { id: string; have: number } | null; questCol: boolean; savedQuest: string; mxp: number; mpts: number; mtree: Record<string, number>; buffAtk: number; buffDef: number; maxHpC: number; streak: number; streakUntil: number; trade: Trade | null; tradeFrom: { from: number; until: number } | null; cls: string; partyId: number; invite: { from: number; until: number } | null; hairColor: number; hairStyle: number;
   level: number; xp: number; points: number; str: number; agi: number; vit: number; ene: number; hp: number; mp: number; gold: number;
   map: string; items: ItemInst[]; chest: ItemInst[]; ix: number; iy: number; path: Pt[] | null; target: number; nextAtk: number; nextRepath: number; nextPotion: number;
   cds: Record<number, number>; deadUntil: number; known: Set<number>; dirty: boolean; meDirty: boolean; dirtyItems: Set<string>; delItems: Set<string>; logs: unknown[][];
@@ -1332,6 +1332,7 @@ export class MapRoom {
         if (now >= p.nextAtk) { p.nextAtk = now + s.attackMs; this.fx.push({ k: 'swing', x: p.x, y: p.y, id: p.eid, tx: m.x, ty: m.y, b: classOf(p.cls).bolt }); this.hit(p, m, s.atk, s.crit); }
       }
     } else if (p.path) { this.follow(p, dst); p.dirty = true; }
+    this.mountPower(p, s, now);
     const lootR = p.lootOff ? 1.2 : p.items.some(i => i.equip === 'pet') ? PET_LOOT_RADIUS : 1.2;
     for (const d of this.drops.values()) if ((d.eid === p.wantDrop || !p.lootOff && (!p.lootJewels || !!d.key && (d.key.startsWith('jewel_') || d.key.startsWith('pack_')))) && dist(d, p) <= lootR && (d.owner === p.charId || (d.party && d.party === p.partyId) || now > d.ownUntil)) {
       if (d.key === null) { const g = Math.ceil(d.gold * (1 + p.streak * .05) * (1 + s.goldPct)); p.gold += g; p.logs.push(['loot_gold', null, null, 0, g, now]); p.dirty = true; p.meDirty = true; this.drops.delete(d.eid); this.bumpLoot(p, now); this.fx.push({ k: 'loot', x: p.x, y: p.y, id: p.eid, n: p.streak }); }
@@ -1344,6 +1345,21 @@ export class MapRoom {
       this.travel(p, g.to, g.tx, g.ty); return;
     }
     if (p.meDirty) this.sendMe(p);
+  }
+  /** 0.63: poder da montaria (Fenrir e dragão). Sozinho, a cada MOUNT_POWER.cd, enquanto o jogador luta (alvo vivo ou monstro atrás dele). */
+  private mountPower(p: Player, s: ReturnType<MapRoom['stats']>, now: number) {
+    const key = p.items.find(i => i.equip === 'pet')?.key, P = key ? MOUNT_POWER[key] : undefined; if (!P || now < (p.nextMount ?? 0) || p.duel) return;
+    const tg = p.target ? this.mobs.get(p.target) : undefined, mobs = [...this.mobs.values()];
+    if (!(tg && tg.hp > 0 && dist(tg, p) <= P.r + 3) && !mobs.some(m => m.hp > 0 && m.state === 'chase' && m.target === p.eid && dist(m, p) <= P.r + 1)) return;
+    const near = () => mobs.filter(m => m.hp > 0 && dist(m, p) <= P.r).sort((a, b) => dist(a, p) - dist(b, p)).slice(0, P.n);
+    const first = near(); if (!first.length) return;
+    p.nextMount = now + P.cd; const atk = s.atk * P.mult;
+    for (let k = 0; k < P.pulses; k++) {
+      const go = () => { if (p.gone || p.deadUntil) return; const list = k ? near() : first;
+        this.fx.push(key === 'pet_fenrir' ? { k: 'mzap', x: round(p.x), y: round(p.y), id: p.eid, r: P.r, b: P.color, ts: list.map(m => [round(m.x), round(m.y)]) } : { k: 'mfire', x: round(p.x), y: round(p.y), id: p.eid, r: P.r, b: P.color, n: k });
+        for (const m of list) { if (P.slow) m.slowUntil = Date.now() + P.slow; this.hit(p, m, atk, s.crit); } };
+      if (k) this.later(now + k * 550, go); else go();
+    }
   }
   private nearestPlayer(m: Mob, r: number) { let best: Player | null = null, bd = r; for (const p of this.players.values()) { if (p.deadUntil) continue; const d = dist(m, p); if (d <= bd) { bd = d; best = p; } } return best; }
   private tickMob(m: Mob, dt: number, now: number) {

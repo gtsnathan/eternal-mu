@@ -1,4 +1,4 @@
-# Eternal MU · versão 0.62
+# Eternal MU · versão 0.63
 
 MMORPG em 3D (Three.js) com servidor autoritativo em Cloudflare Workers, Durable Objects (um por mapa) e D1.
 
@@ -66,6 +66,10 @@ O painel edita taxas de XP, moedas, drops e joias, cada monstro, as chances das 
 - `migrations/`: esquema do banco
 
 Depois de alterar `client/` ou `shared/`, rode `npm run build`.
+
+## Novidades da 0.63
+
+- Montarias com poder em área: Fenrir solta raios elétricos e o Dragão Ancestral solta anéis de fogo em todos os monstros em volta.
 
 ## Novidades da 0.62
 
