@@ -1,7 +1,7 @@
 // Regras e conteúdo do jogo. Todos os números de balanceamento ficam aqui.
 export const CONFIG = {
   tickMs: 50, testCommands: true, aoiRadius: 22, pointsPerLevel: 5, maxLevel: 400, playerSpeed: 5,
-  attackRange: 1.7, invSize: 45, startGold: 100, saveEveryMs: 60000, dropOwnMs: 5000, dropLifeMs: 30000, mobDropCut: .45, mobJewelCut: .7, mobMaxItems: 1, // monstros comuns soltam menos itens (chefes não mudam)
+  attackRange: 1.7, invSize: 45, startGold: 100, saveEveryMs: 60000, dropOwnMs: 5000, dropLifeMs: 30000, mobDropCut: .25, mobGoldChance: .5, xpRate: .6, mobJewelCut: .7, mobMaxItems: 1, // monstros comuns soltam menos itens (chefes não mudam)
 };
 export type Slot = 'weapon' | 'helm' | 'armor' | 'pants' | 'boots' | 'wings' | 'ring' | 'amulet' | 'pet';
 export const SLOTS: Slot[] = ['weapon', 'helm', 'armor', 'pants', 'boots', 'wings', 'ring', 'amulet', 'pet'];
