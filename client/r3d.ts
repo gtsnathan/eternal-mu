@@ -641,7 +641,7 @@ function goldModel(md: Mdl, n: number) {
     for (let i = 0; i < h; i++, used++) { const c = mesh(md, COIN, i % 3 === 2 ? rim : au, G, x + (rnd() - .5) * .02, -.32 + i * .045, z + (rnd() - .5) * .02, .1, .04, .1); c.rotation.y = rnd() * 6; } }
   for (; used < k; used++) { const a = rnd() * 6.3, r = .18 + rnd() * .14; mesh(md, COIN, au, G, Math.cos(a) * r, -.33, Math.sin(a) * r, .1, .04, .1, rnd() * .5 - .25, 0, rnd() * .6 - .3); }
   if (n >= 10000) { mesh(md, RSPH, lam(md, '#8a5a32'), G, -.05, -.18, -.12, .18, .16, .16); mesh(md, RCYL, lam(md, '#6a4222'), G, -.05, -.03, -.12, .07, .06, .07); mesh(md, TOR, shiny(md, '#ffd76a', .2), G, -.05, -.02, -.12, .07, .07, .09, Math.PI / 2); }
-  G.position.y = .34; G.scale.setScalar(1.3);
+  G.scale.setScalar(1.3); G.position.y = .33 * 1.3 + .07; // moedas apoiadas no chão (antes ficavam abaixo dele)
 }
 function press(): Mdl { const md = newMdl(); const b = md.body; mesh(md, BOX, lam(md, '#5a4a3a'), b, 0, .4, 0, 1.2, .8, .9); mesh(md, BOX, lam(md, '#8a8e9a'), b, 0, 1.2, 0, .2, 1, .2); mesh(md, BOX, lam(md, '#3a3640'), b, 0, 1.75, 0, 1.1, .16, .3); mesh(md, TOR, lam(md, '#c9a44c'), b, .7, 1.1, 0, .35, .35, .35, 0, Math.PI / 2); mesh(md, SPH0, lam(md, '#7fe3ff', true), b, 0, .95, .3, .14, .14, .14); md.h = 2; md.shadow.scale.set(1.8, 1, 1.3); return md; }
 function chestM(): Mdl { const md = newMdl(); const b = md.body; mesh(md, BOX, lam(md, '#7a4e2a'), b, 0, .3, 0, 1, .6, .66); mesh(md, HALF, lam(md, '#8a5a32'), b, 0, .6, 0, .5, .25, .33, 0, 0, 0); mesh(md, BOX, lam(md, '#d9b24a'), b, 0, .4, .34, .16, .2, .04); for (const x of [-.4, .4]) mesh(md, BOX, lam(md, '#3a3036'), b, x, .45, 0, .06, .9, .7); md.h = 1.1; md.shadow.scale.set(1.5, 1, 1.1); return md; }
