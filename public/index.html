@@ -33,10 +33,10 @@ nav a.n,nav button.n{white-space:nowrap;font:600 13px system-ui,sans-serif;lette
 body.logged .when-out,body:not(.logged) .when-in{display:none!important}
 .hline{position:relative;display:flex;justify-content:center;align-items:flex-end;gap:clamp(0px,1.6vw,26px);padding:18px 10px 0;margin-top:auto}
 .hf{position:relative;margin:0;flex:0 1 auto;text-align:center;animation:bob 5s ease-in-out infinite;animation-delay:calc(var(--i) * -.9s)}
-.hf::before{content:"";position:absolute;left:50%;bottom:8%;width:150%;height:80%;transform:translateX(-50%);background:radial-gradient(ellipse at 50% 70%,var(--c) 0,#0000 62%);opacity:.55;z-index:-1;filter:blur(6px)}
+.hf::before{content:"";position:absolute;left:50%;bottom:4%;width:130%;height:62%;transform:translateX(-50%);background:radial-gradient(ellipse at 50% 70%,var(--c) 0,#0000 62%);opacity:.55;z-index:-1;filter:blur(6px)}
 .hf::after{content:"";position:absolute;left:12%;right:12%;bottom:-4px;height:14px;border-radius:50%;background:radial-gradient(#000c,#0000 70%)}
-.hf img{display:block;height:clamp(118px,25vh,220px);width:auto;filter:drop-shadow(0 0 12px #000) drop-shadow(0 0 2px var(--c))}
-.hf.mid img{height:clamp(134px,29vh,252px)}
+.hf img{display:block;height:clamp(150px,36vh,310px);width:auto;filter:drop-shadow(0 0 12px #000) drop-shadow(0 0 2px var(--c))}
+.hf.mid img{height:clamp(160px,39vh,335px)}
 .hf figcaption{position:absolute;left:50%;bottom:-26px;transform:translateX(-50%);white-space:nowrap;font:700 11.5px var(--serif);letter-spacing:1px;color:#f0d79a;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .2s}.hf:hover figcaption{opacity:1}
 @keyframes bob{50%{transform:translateY(-6px)}}
 /* faixa de novidades */
@@ -64,7 +64,7 @@ button,.gold{font:inherit}.gold{display:block;text-align:center;text-decoration:
 .ccard{position:relative;display:flex;flex-direction:column;text-decoration:none;color:inherit;border:1px solid var(--ln2);border-radius:8px;overflow:hidden;background:#0e0810;transition:transform .2s,border-color .2s,box-shadow .2s}
 .ccard:hover{transform:translateY(-4px);border-color:var(--c);box-shadow:0 10px 26px #000a,0 0 22px color-mix(in srgb,var(--c) 40%,transparent)}
 .ccard .pic{position:relative;height:200px;display:flex;align-items:flex-end;justify-content:center;background:radial-gradient(ellipse at 50% 78%,color-mix(in srgb,var(--c) 55%,transparent) 0,#0000 62%),linear-gradient(180deg,#1a1020,#0e0810);border-bottom:1px solid var(--ln2)}
-.ccard .pic img{height:184px;width:auto;filter:drop-shadow(0 6px 8px #000c);transition:transform .25s}.ccard:hover .pic img{transform:scale(1.05)}
+.ccard .pic img{height:196px;width:auto;max-width:100%;object-fit:contain;object-position:50% 100%;filter:drop-shadow(0 6px 8px #000c);transition:transform .25s}.ccard:hover .pic img{transform:scale(1.05)}
 .ccard .tx{padding:10px 11px 12px}.ccard h3{margin:0 0 2px;font-size:14px}.ccard .role{font:700 10.5px system-ui;letter-spacing:1px;text-transform:uppercase;color:var(--c)}.ccard p{margin:6px 0 0;font-size:13px;color:#cfc5bf;line-height:1.45}
 /* mundos */
 .wgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
@@ -85,7 +85,7 @@ button,.gold{font:inherit}.gold{display:block;text-align:center;text-decoration:
 .aw img{width:100%;max-width:70px;aspect-ratio:1;object-fit:contain;filter:drop-shadow(0 3px 5px #000)}.aw span{display:block;font-size:11.5px;line-height:1.25;color:#dcd2c6;margin-top:3px}
 /* página de classes */
 .cls{display:grid;grid-template-columns:220px 1fr;gap:16px;align-items:center;padding:14px;background:#0f090f;border:1px solid #3f2c26;border-left:3px solid var(--c);border-radius:6px;margin-bottom:12px}
-.cls .pic{height:240px;display:flex;align-items:flex-end;justify-content:center;border-radius:6px;background:radial-gradient(ellipse at 50% 80%,color-mix(in srgb,var(--c) 55%,transparent) 0,#0000 62%),#120a12}.cls .pic img{height:220px;width:auto;filter:drop-shadow(0 6px 8px #000c)}
+.cls .pic{height:240px;display:flex;align-items:flex-end;justify-content:center;border-radius:6px;background:radial-gradient(ellipse at 50% 80%,color-mix(in srgb,var(--c) 55%,transparent) 0,#0000 62%),#120a12}.cls .pic img{height:232px;width:auto;max-width:100%;object-fit:contain;object-position:50% 100%;filter:drop-shadow(0 6px 8px #000c)}
 .cls p{margin:0 0 7px;color:#d6cdc8}.cls ul{margin:0 0 7px;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:5px}.cls li{background:#2a1a22;border-radius:4px;padding:2px 8px;font-size:13px}.cls small{color:var(--d)}.cls .role{font:700 11px system-ui;letter-spacing:1px;text-transform:uppercase;color:var(--c);margin:-4px 0 6px}
 /* conta (sem mudanças na lógica) */
 .char{display:grid;grid-template-columns:200px 1fr;gap:14px;padding:13px;background:#0f090f;border:1px solid #3f2c26;border-radius:6px;margin-bottom:12px}.char canvas{width:200px;height:230px;image-rendering:pixelated;background:radial-gradient(circle at 50% 62%,#5a2a2a,#120a12 72%);border:1px solid #3f2c26}.info2 p{margin:0 0 3px}.pts{color:var(--g);font-weight:700;margin:9px 0 6px}.stat{display:grid;grid-template-columns:82px 62px 1fr auto auto auto;gap:5px;align-items:center;margin-bottom:5px}.stat b{color:var(--g)}.stat input{margin:0;padding:5px 6px;min-width:0}.mini{background:#2a1a22;border:1px solid var(--ln);border-radius:4px;color:var(--tx);padding:5px 8px;font-size:12.5px;cursor:pointer;white-space:nowrap}.mini:hover{border-color:var(--g)}.foot{margin-top:8px;max-width:210px}
@@ -96,18 +96,18 @@ button,.gold{font:inherit}.gold{display:block;text-align:center;text-decoration:
 footer{border-top:1px solid var(--ln);text-align:center;color:var(--d);padding:22px 16px;font-size:13px;background:linear-gradient(180deg,#0e0810,#080509)}footer b{font-family:var(--serif);color:var(--g);letter-spacing:2px}
 @media(max-width:1080px){.cgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.agrid{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(max-width:860px){main{grid-template-columns:1fr}aside{display:contents}aside .pn{order:3}aside .pn.authp{order:0}main>div{order:1}nav a.n,nav button.n{padding:6px 8px;font-size:12px}.wgrid,.bgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.hf figcaption{display:none}}
-@media(max-width:560px){.cgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.cgrid .ccard:last-child{grid-column:1/-1}.ccard .pic{height:170px}.ccard .pic img{height:156px}.char,.cls{grid-template-columns:1fr}.char canvas{margin:0 auto}.stat{grid-template-columns:repeat(3,1fr)}.btn{min-width:0;flex:1 1 140px;padding:13px 14px;font-size:13.5px}.hline{gap:0}.hf img{height:clamp(84px,17vh,130px)}.hf.mid img{height:clamp(96px,19vh,146px)}.hf{margin:0 -6px}.agrid{grid-template-columns:repeat(3,minmax(0,1fr))}nav{padding:6px 10px 0}.logo{font-size:18px}.links{order:3;flex:1 0 100%;overflow-x:auto;scrollbar-width:none;margin:2px -10px 0;padding:0 6px 4px;-webkit-overflow-scrolling:touch}.links::-webkit-scrollbar{display:none}nav a.n,nav button.n{white-space:nowrap}.play{padding:8px 16px}}
+@media(max-width:560px){.cgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.cgrid .ccard:last-child{grid-column:1/-1}.ccard .pic{height:180px}.ccard .pic img{height:176px}.char,.cls{grid-template-columns:1fr}.char canvas{margin:0 auto}.stat{grid-template-columns:repeat(3,1fr)}.btn{min-width:0;flex:1 1 140px;padding:13px 14px;font-size:13.5px}.hline{gap:0}.hf img{height:clamp(110px,20vh,150px)}.hf.mid img{height:clamp(118px,21vh,160px)}.hf{margin:0 -6px}.agrid{grid-template-columns:repeat(3,minmax(0,1fr))}nav{padding:6px 10px 0}.logo{font-size:18px}.links{order:3;flex:1 0 100%;overflow-x:auto;scrollbar-width:none;margin:2px -10px 0;padding:0 6px 4px;-webkit-overflow-scrolling:touch}.links::-webkit-scrollbar{display:none}nav a.n,nav button.n{white-space:nowrap}.play{padding:8px 16px}}
 @media(prefers-reduced-motion:reduce){.hbg div.on,.hf,.embers i{animation:none}}
 </style></head><body>
 <header class="top"><nav><a class="logo" href="#inicio"><img src="/favicon.svg" alt="">ETERNAL MU</a><div class="links"><a class="n" href="#inicio">Início</a><a class="n" href="#conta">Minha conta</a><a class="n" href="#ajuda">Como jogar</a><a class="n" href="#ranking">Ranking</a><a class="n" href="#classes">Classes</a><a class="n" href="/guia">Guia</a><button class="n" id="nav-out" style="display:none">Sair</button></div><a class="play" href="/jogar">Jogar</a></nav></header>
 <section class="hero" id="hero">
 <div class="hbg" id="hbg"></div><div class="hveil"></div><div class="embers" id="embers"></div>
-<div class="hin"><h1>ETERNAL MU</h1><p class="tag">Lendas renascem em cada batalha</p><a class="vbadge" id="vbadge"><i></i>Versão <span class="ver">…</span> · modelos 3D novos</a>
+<div class="hin"><h1>ETERNAL MU</h1><p class="tag">Lendas renascem em cada batalha</p><a class="vbadge" id="vbadge"><i></i>Versão <span class="ver">…</span> · veja as novidades</a>
 <div class="cta"><a class="btn main" href="/jogar">⚔ Jogar agora</a><button class="btn ghost when-out" type="button" data-auth="reg">Criar conta grátis</button><button class="btn ghost when-in" type="button" data-auth="acc">Minha conta</button></div>
 <p class="hsub when-out">Já tem conta? <a href="#" data-auth="login" style="color:var(--g)">Entrar</a> · Grátis, no navegador do computador ou do celular</p></div>
 <div class="hline" id="hline"></div>
 </section>
-<div class="ribbon"><div class="in"><span class="nw">NOVO</span><div class="thumbs"><img src="/art/weapons/w_gsword_70.png" alt=""><img src="/art/weapons/w_staff_26.png" alt=""><img src="/art/weapons/w_bow_56.png" alt=""></div><p><b>Versão <span class="ver">…</span>:</b> as 5 classes, 8 monstros e 9 armas com modelos 3D novos, arte de cada cenário e sons novos em todo o jogo.</p><a href="#inicio" id="see-upd">Ver as novidades →</a></div></div>
+<div class="ribbon"><div class="in"><span class="nw">NOVO</span><div class="thumbs"><img src="/art/weapons/w_gsword_70.png" alt=""><img src="/art/weapons/w_staff_26.png" alt=""><img src="/art/weapons/w_bow_56.png" alt=""></div><p><b>Versão <span class="ver">…</span>:</b> <span id="rib-t">personagens arredondados e animados, monstros e itens em 3D e sons novos.</span></p><a href="#inicio" id="see-upd">Ver as novidades →</a></div></div>
 <main>
 <aside>
 <section class="pn authp"><div id="auth"></div></section>

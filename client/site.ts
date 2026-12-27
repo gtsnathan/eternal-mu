@@ -23,7 +23,8 @@ const BOSSES: [string, string, string, number][] = [['hrimara', 'Hrímara, a Sob
 const MONSTERS: [string, string][] = [['gelatina', 'Gelatina Gélida'], ['lobo', 'Lobo Geladiço'], ['aranha', 'Aranha Tecelã'], ['esqueleto', 'Esqueleto Guerreiro']];
 const WEAPONS: [string, string][] = [['w_sword_44', 'Espada do Crepúsculo'], ['w_gsword_70', 'Montante Infernal'], ['w_axe_26', 'Machado Rúnico'], ['w_mace_26', 'Maça Estrelada'], ['w_spear_56', 'Tridente Abissal'], ['w_staff_26', 'Cajado Astral'], ['w_scepter_56', 'Cetro das Almas'], ['w_bow_56', 'Arco Celestial'], ['w_crossbow_44', 'Besta Glacial']];
 const img = (src: string, alt = '') => { const i = document.createElement('img'); i.src = src; i.alt = alt; i.loading = 'lazy'; i.decoding = 'async'; return i; };
-const classPic = (k: string) => `/art/classes/${k}.png`;
+/** Os personagens como estão no jogo (modelos 3D KayKit com as cores de cada classe), renderizados em imagem. */
+const classPic = (k: string) => `/art/herois/${k}.webp`;
 
 function heroScene() {
   // cenários pintados se revezando no fundo
@@ -90,7 +91,7 @@ function drawRank() {
 }
 /** Versão no topo/rodapé e a lista de Atualizações na página inicial. */
 function drawUpdates(all = false) {
-  document.querySelectorAll('.ver').forEach(e => { e.textContent = VERSION; });
+  document.querySelectorAll('.ver').forEach(e => { e.textContent = VERSION; }); { const rt = document.getElementById('rib-t'); if (rt && CHANGELOG[0]) rt.textContent = CHANGELOG[0].title + '.'; }
   const box = document.getElementById('updates'); if (!box) return; box.className = 'upd'; box.replaceChildren(el('h3', '', `Atualizações · versão atual ${VERSION}`));
   for (const [n, r] of CHANGELOG.slice(0, all ? CHANGELOG.length : 4).entries()) {
     const d = el('div', 'rel'), h = el('div'); h.append(el('span', n === 0 ? 'tag new' : 'tag', `v${r.v}`), el('b', '', r.title), el('small', '', ` · ${r.date}`));
