@@ -69,7 +69,9 @@ Depois de alterar `client/` ou `shared/`, rode `npm run build`.
 
 ## Novidades da 0.51
 
-Artes pintadas (feitas no Canva) dentro do jogo: as 5 classes e 8 monstros viram sprites de frente para a câmera, 9 armas ganham ícone pintado e 8 mapas mostram a arte do cenário ao entrar. Ficam em `public/art/` e a lista está em `client/arts.ts`; quem não tem arte continua em 3D. O botão **Visual** no menu alterna entre as artes e os modelos 3D.
+Modelos 3D novos a partir das artes feitas no Canva: as 5 classes, 8 monstros e 9 armas seguem o visual de cada arte (funções `classLook`, `mobLook`, `artWeapon` e `staffModel` em `client/r3d.ts`). As artes em si ficam em `public/art/` (lista em `client/arts.ts`) e aparecem como retrato da classe, ícone das armas e cartão do cenário ao entrar em cada mapa.
+
+Os sons agora ficam em `client/sfx.ts`: efeitos, passos, ambiente e música de cada mapa, todos sintetizados com Web Audio (sem arquivos de áudio).
 
 ## Novidades da 0.50
 

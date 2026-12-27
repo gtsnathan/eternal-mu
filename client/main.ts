@@ -4,7 +4,8 @@ import { ARENAS, arenaFor } from '../shared/world';
 import { jewelChance, skillReach, selfArea, ARENA_TICKET_PRICE, PET_RECIPES, petText, GUILD_LVL, GUILD_GOLD, GUILD_MAX, GUILD_COLORS, GUILD_RANKS, GUILD_XP, GUILD_XP_MAX, fmtRes, MR_RESETS, MR_GOLD, MR_POINTS, WTYPE_NAME, MASTER_NODES, MASTER_NODE_MAX, JEWEL_PACKS, WING_RECIPES, EXC_TEXT, glowTier, JEWELS, canWield, CLASSES, classOf, CONFIG, fullSetOf, setCounts, SETS, SET_PIECES, HAIR_COLORS, HAIR_STYLES, ItemInst, ITEMS, itemStat, MOBS, RARITY, sellPrice, SHOPS, SLOTS, SLOT_NAMES } from '../shared/data';
 import { VERSION } from '../shared/version';
 import * as R3 from './r3d';
-import { mapArt, artsOn, setArts, classArt, onArts } from './arts';
+import { sfx, step as stepSound, setScene, setAudio } from './sfx';
+import { mapArt, classArt, onArts } from './arts';
 import { quests } from '../shared/quests';
 import { travelList, trapUp, findPath, getMap, GameMap, Npc, step, T } from '../shared/world';
 import { goldSprites, pressSprite, chestSprite, WING_ROOT, wingSprites, gfx, hdCtx, hdOf, noHd, tintFrame, archSprite, crystalSprite, cv, Cv, edge, FRAME_H, FRAME_W, glowSprite, heroSprites, icon, skillIcon, tilePrio, Look, lookFromGear, mobSize, mobSprites, objSprite, tile , petSprites } from './art';
@@ -101,11 +102,10 @@ function rainTarget(id: string) { if (evK === 'furia') return 1; if (!RAINY.has(
 const snow: { x: number; y: number; s: number; d: number }[] = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), s: .03 + Math.random() * .05, d: Math.random() * 6 }));
 const touch = matchMedia('(pointer:coarse)').matches; if (touch) document.body.classList.add('touch');
 
-let ac: AudioContext | null = null;
 let soundOn = (() => { try { return localStorage.getItem('emu_sound') !== '0'; } catch { return true; } })();
+setAudio(soundOn);
 function soundUi() { const b = $('#snd'); if (!b) return; b.classList.toggle('off', !soundOn); b.title = soundOn ? 'Som ligado (tecla N para desligar)' : 'Som desligado (tecla N para ligar)'; b.firstChild!.textContent = soundOn ? '🔊' : '🔇'; }
-function setSound(on: boolean) { soundOn = on; try { localStorage.setItem('emu_sound', on ? '1' : '0'); } catch { /* */ } soundUi(); if (!on) ac?.suspend().catch(() => { }); else beep(660, 120, 'triangle', .05); }
-function beep(f: number, ms: number, type: OscillatorType = 'square', vol = .03) { if (!soundOn) return; try { ac ??= new AudioContext(); if (ac.state === 'suspended') ac.resume(); const o = ac.createOscillator(), a = ac.createGain(); o.type = type; o.frequency.value = f; o.frequency.exponentialRampToValueAtTime(f * .6, ac.currentTime + ms / 1000); a.gain.value = vol; a.gain.exponentialRampToValueAtTime(.001, ac.currentTime + ms / 1000); o.connect(a).connect(ac.destination); o.start(); o.stop(ac.currentTime + ms / 1000); } catch { /* sem áudio */ } }
+function setSound(on: boolean) { soundOn = on; try { localStorage.setItem('emu_sound', on ? '1' : '0'); } catch { /* */ } soundUi(); setAudio(on); if (on) sfx('ui'); }
 
 function send(m: unknown) { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); }
 function startGame(id: number) { charId = id; root.innerHTML = ''; menuOn = false; $('#hud').style.display = 'block'; document.body.classList.add('ingame'); running = true; manualClose = false; retries = 0; connect(true); if (!lastFrame) requestAnimationFrame(frame); }
@@ -137,14 +137,14 @@ function handle(m: any) {
       lastInput = ''; syncInput(); break;
     }
     case 'xpg': { const a = ents.get(you); if (a) texts.push({ x: a.x, y: a.y - 1, s: `+${m.v.toLocaleString('pt-BR')} XP`, c: '#9dffb0', t: 0, big: false }); break; }
-    case 'ann': { const t = `${m.name} (${m.cls}) entrou no jogo`; log(t, 'sys'); const el = $('#toast'); el.textContent = t; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); beep(640, 140, 'triangle', .04); break; }
+    case 'ann': { const t = `${m.name} (${m.cls}) entrou no jogo`; log(t, 'sys'); const el = $('#toast'); el.textContent = t; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); sfx('ui'); break; }
     case 'jc': for (const k of Object.keys(m.jc)) JEWELS[k].chance = m.jc[k]; break;
-    case 'news': { log(`Aviso: ${m.m}`, 'sys'); const el = $('#toast'); el.textContent = m.m; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); beep(520, 240, 'triangle', .05); break; }
+    case 'news': { log(`Aviso: ${m.m}`, 'sys'); const el = $('#toast'); el.textContent = m.m; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); sfx('notify'); break; }
     case 'pong': rtt = Math.round(performance.now() - m.c); setConn(true); break;
-    case 'me': { const lv = me?.level; me = m; updateHud(); updateQuest(); if (lv !== undefined && lv !== m.level) { beep(660, 400, 'triangle', .06); setTimeout(() => beep(880, 300, 'triangle', .05), 120); } if (shop?.shop === 'missoes') renderShop(); break; }
+    case 'me': { const lv = me?.level; me = m; updateHud(); updateQuest(); if (lv !== undefined && lv !== m.level) { sfx('levelup'); } if (shop?.shop === 'missoes') renderShop(); break; }
     case 'inv': chest = m.chest ?? []; items = m.items; updateHud(); renderInv(); drawPortrait(); if (shop) renderShop(); break;
     case 's': snapshot(m); break;
-    case 'sys': log(m.m, 'sys'); if (String(m.m).startsWith('☠') || String(m.m).startsWith('🏅 Conquista') || String(m.m).startsWith('📅 Missão do dia concluída')) { const el = $('#toast'); el.textContent = String(m.m).split('! ')[0] + (String(m.m).includes('! ') ? '!' : ''); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); beep(90, 500, 'sawtooth', .05); } break;
+    case 'sys': log(m.m, 'sys'); if (String(m.m).startsWith('☠') || String(m.m).startsWith('🏅 Conquista') || String(m.m).startsWith('📅 Missão do dia concluída')) { const el = $('#toast'); el.textContent = String(m.m).split('! ')[0] + (String(m.m).includes('! ') ? '!' : ''); el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); sfx('defeat'); } break;
     case 'ev': evK = m.k ?? null; evEnd = performance.now() + (m.left ?? 0); threat = m.thr ?? 0; evShown = ''; break;
     case 'wbr': { const el = $('#wbrank'); if (!m.top?.length) { el.innerHTML = ''; el.style.display = 'none'; break; } el.style.display = 'block'; el.innerHTML = `<b>Dano no Chefe Mundial</b>${m.top.map((r: [string, number], i: number) => `<div><span>${i + 1}. ${esc(r[0])}</span><span>${r[1]}%</span></div>`).join('')}${m.me && m.me[0] > 5 ? `<div class=me><span>${m.me[0]}. Você</span><span>${m.me[1]}%</span></div>` : ''}`; break; }
     case 'c': if (m.from === '⚑') { note(`[Guilda] ${m.m}`); break; } log(`${chatTab === 'all' ? ({ g: '[Global] ', p: '[Grupo] ', u: '[Guilda] ' } as Record<string, string>)[m.ch] ?? '' : ''}<b>${esc(m.from)}:</b> ${esc(m.m)}`, m.ch === 'g' ? 'g' : m.ch === 'p' ? 'pt' : m.ch === 'u' ? 'gu' : '', true, ['g', 'p', 'u'].includes(m.ch) ? m.ch : 'l'); break;
@@ -158,11 +158,11 @@ function handle(m: any) {
     case 'daily': daily = m.off ? null : m; renderAch(); break;
     case 'arena': { const el = $('#arenabar'); el.style.display = 'block'; const mm = (ms: number) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
       el.innerHTML = `<b>⚔ ${esc(map?.name ?? 'Arena')}</b><div class="arl">${m.phase === 'wait' ? `Começa em ${mm(m.left)} · prepare-se!` : m.phase === 'run' ? `Onda ${m.wave}/${m.waves} · ${mm(m.left)}` : `Encerrada · saindo em ${mm(m.left)}`}</div>${(m.top as [string, number][]).map((r, i) => `<div class="arr"><span>${i + 1}. ${esc(r[0])}</span><span>${r[1]}</span></div>`).join('')}${m.me && m.me[0] > 5 ? `<div class="arr me"><span>${m.me[0]}. Você</span><span>${m.me[1]}</span></div>` : ''}${!m.me && m.phase === 'run' ? '<div class="arl">Derrote monstros para pontuar!</div>' : ''}`; break; }
-    case 'ginv': inviteKind = 'g'; $('#invt').textContent = `${m.from} convidou você para a guilda «${m.tag}» ${m.name}.`; $('#invite').style.display = 'block'; beep(700, 150, 'triangle', .05); break;
-    case 'pinv': inviteKind = 'p'; $('#invt').textContent = `${m.from} convidou você para um grupo.`; $('#invite').style.display = 'block'; beep(700, 150, 'triangle', .05); break;
-    case 'dinv': inviteKind = 'd'; $('#invt').textContent = `${m.from} desafiou você para um duelo (2 minutos, ninguém morre).`; $('#invite').style.display = 'block'; beep(330, 250, 'sawtooth', .05); break;
+    case 'ginv': inviteKind = 'g'; $('#invt').textContent = `${m.from} convidou você para a guilda «${m.tag}» ${m.name}.`; $('#invite').style.display = 'block'; sfx('notify'); break;
+    case 'pinv': inviteKind = 'p'; $('#invt').textContent = `${m.from} convidou você para um grupo.`; $('#invite').style.display = 'block'; sfx('notify'); break;
+    case 'dinv': inviteKind = 'd'; $('#invt').textContent = `${m.from} desafiou você para um duelo (2 minutos, ninguém morre).`; $('#invite').style.display = 'block'; sfx('duel'); break;
     case 'duel': duelWith = m.with; duelUntil = m.with ? performance.now() + m.until : 0; duelName = m.name ?? ''; if (!m.with && ents.get(target)?.k === 'p') target = 0; $('#duelbar').style.display = m.with ? 'block' : 'none'; break;
-    case 'tinv': inviteKind = 't'; $('#invt').textContent = `${m.from} quer negociar com você.`; $('#invite').style.display = 'block'; beep(700, 150, 'triangle', .05); break;
+    case 'tinv': inviteKind = 't'; $('#invt').textContent = `${m.from} quer negociar com você.`; $('#invite').style.display = 'block'; sfx('notify'); break;
     case 'tr': trade = m.m; if (m.msg) log(m.msg, 'sys'); renderTrade(); break;
   }
 }
@@ -194,40 +194,40 @@ function faceTo(e: Ent, tx: number, ty: number) { const dx = tx - e.x, dy = ty -
 function effect(f: any) {
   const e = ents.get(f.id), now = performance.now();
   switch (f.k) {
-    case 'hit': if (e) e.flash = now + 90; if (f.id === you && f.v > 0) { shakeUntil = now + 160; shakeAmp = Math.min(7, 2.5 + f.v / Math.max(1, me?.maxHp ?? 1) * 40); } else if (f.c && f.id === target) { shakeUntil = Math.max(shakeUntil, now + 110); shakeAmp = Math.max(shakeAmp * (now < shakeUntil ? 1 : 0), 2); } texts.push({ x: f.x, y: f.y, s: String(f.v), c: f.p ? '#ff7070' : f.c ? '#ffd24a' : '#fff', t: 0, big: !!f.c }); burst(f.x, f.y - .4, f.c ? 12 : 6, f.p ? '#e0425a' : '#bdf0ff'); if (f.id === target || f.p) beep(f.p ? 150 : f.c ? 420 : 260, 70); break;
+    case 'hit': if (e) e.flash = now + 90; if (f.id === you && f.v > 0) { shakeUntil = now + 160; shakeAmp = Math.min(7, 2.5 + f.v / Math.max(1, me?.maxHp ?? 1) * 40); } else if (f.c && f.id === target) { shakeUntil = Math.max(shakeUntil, now + 110); shakeAmp = Math.max(shakeAmp * (now < shakeUntil ? 1 : 0), 2); } texts.push({ x: f.x, y: f.y, s: String(f.v), c: f.p ? '#ff7070' : f.c ? '#ffd24a' : '#fff', t: 0, big: !!f.c }); burst(f.x, f.y - .4, f.c ? 12 : 6, f.p ? '#e0425a' : '#bdf0ff'); if (f.id === target || f.p) sfx('hit', { crit: !!f.c, you: !!f.p }); break;
     case 'miss': texts.push({ x: f.x, y: f.y, s: 'Esquiva', c: '#b9e6ff', t: 0, big: false }); break;
     case 'swing': if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 220; if (f.b) bolts.push({ x: e.x, y: e.y, tx: f.tx, ty: f.ty, t: 0, c: f.b }); else slashes.push({ x: e.x, y: e.y, a: Math.atan2(f.ty - e.y, f.tx - e.x), t: 0 }); } break;
-    case 'bolt': if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 240; } bolts.push({ x: f.x, y: f.y, tx: f.tx, ty: f.ty, t: 0, c: f.b }); beep(480, 110, 'sawtooth', .025); break;
+    case 'bolt': if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 240; } bolts.push({ x: f.x, y: f.y, tx: f.tx, ty: f.ty, t: 0, c: f.b }); sfx('bolt'); break;
     case 'boom': rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .3, c: f.b }); burst(f.x, f.y, 26, f.b, 6); break;
-    case 'curse': rings.push({ x: f.x, y: f.y, r: 1.3, t: 0, max: .6, c: f.b }); burst(f.x, f.y - .4, 16, f.b, 2); beep(160, 260, 'triangle', .05); break;
-    case 'summon': rings.push({ x: f.x, y: f.y, r: 1.6, t: 0, max: .45, c: '#c9a4ff' }); burst(f.x, f.y, 22, '#c9a4ff', 4); beep(300, 240, 'sine', .05); break;
+    case 'curse': rings.push({ x: f.x, y: f.y, r: 1.3, t: 0, max: .6, c: f.b }); burst(f.x, f.y - .4, 16, f.b, 2); sfx('curse'); break;
+    case 'summon': rings.push({ x: f.x, y: f.y, r: 1.6, t: 0, max: .45, c: '#c9a4ff' }); burst(f.x, f.y, 22, '#c9a4ff', 4); sfx('summon'); break;
     case 'bite': if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 220; } break;
-    case 'meteor': { if (e) e.atkUntil = now + 300; beep(90, 600, 'sawtooth', .05); const N = 10; for (let k = 0; k <= N; k++) setTimeout(() => { if (!running) return; const u = k / N, x = f.x + 2.2 * (1 - u), y = f.y - 7 * (1 - u); for (let i = 0; i < 4; i++) parts.push({ x: x + (Math.random() - .5) * .5, y: y + (Math.random() - .5) * .5, vx: (Math.random() - .5) * .6, vy: -.4, life: 0, max: .45, c: i ? f.b : '#fff6d0', s: i ? 4 : 6 }); if (k === N) { rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .45, c: f.b }, { x: f.x, y: f.y, r: f.r * .6, t: 0, max: .3, c: '#ffffff' }); burst(f.x, f.y, 40, f.b, 7); if (Math.hypot(f.x - (ents.get(you)?.x ?? 0), f.y - (ents.get(you)?.y ?? 0)) < 12) { shakeUntil = now + 700; shakeAmp = 4; } } }, k * 50); break; }
-    case 'pnova': { if (e) e.atkUntil = now + f.d; beep(220, f.d, 'triangle', .04); const N = Math.round(f.d / 40); for (let k = 0; k < N; k++) setTimeout(() => { if (!running) return; const c = ents.get(f.id) ?? f, u = k / N; for (let i = 0; i < 4; i++) { const an = Math.random() * 6.283, R = f.r * (1 - u) + .4; parts.push({ x: c.x + Math.cos(an) * R, y: c.y + Math.sin(an) * R * .7 - .4, vx: -Math.cos(an) * R * 2, vy: -Math.sin(an) * R * 1.4, life: 0, max: .35, c: i % 2 ? f.b : '#ffffff', s: 3 }); } }, k * 40); setTimeout(() => { if (running) beep(80, 400, 'sawtooth', .06); }, f.d); break; }
-    case 'twister': { if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 300; } beep(160, f.d, 'triangle', .04); const N = Math.round(f.d / 35); for (let k = 0; k <= N; k++) setTimeout(() => { if (!running) return; const u = k / N, x = f.x + (f.tx - f.x) * u, y = f.y + (f.ty - f.y) * u; for (let i = 0; i < 6; i++) { const h = Math.random() * 1.8, an = k * .9 + i * 1.05, R = .25 + h * .45; parts.push({ x: x + Math.cos(an) * R, y: y - h + Math.sin(an) * R * .3, vx: -Math.sin(an) * 2.4, vy: -.8, life: 0, max: .32, c: i % 3 ? f.b : '#ffffff', s: i % 3 ? 3 : 4 }); } }, k * 35); break; }
-    case 'tele': { for (const [x, y] of [[f.fx, f.fy], [f.x, f.y]]) { rings.push({ x, y, r: 1.2, t: 0, max: .35, c: f.b }); burst(x, y - .5, 22, f.b, 4); } const me2 = ents.get(f.id); if (me2) { me2.x = f.x; me2.y = f.y; me2.snaps = []; if (f.id === you) pred = null; } beep(900, 160, 'sine', .05); break; }
-    case 'spin': if (e) e.atkUntil = now + 300; rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .35, c: '#ffe08a' }); burst(f.x, f.y, 26, '#ffd76a', 6); beep(320, 180, 'sawtooth', .04); break;
-    case 'dash': for (let i = 0; i < 14; i++) { const u = i / 14; parts.push({ x: f.fx + (f.x - f.fx) * u, y: f.fy + (f.y - f.fy) * u, vx: 0, vy: 0, life: 0, max: .4, c: '#ffcf6a', s: 5 }); } beep(200, 160, 'sawtooth', .04); break;
-    case 'die': burst(f.x, f.y - .3, 26, '#d8f4ff', 5); beep(110, 260); break;
+    case 'meteor': { if (e) e.atkUntil = now + 300; sfx('meteor'); const N = 10; for (let k = 0; k <= N; k++) setTimeout(() => { if (!running) return; const u = k / N, x = f.x + 2.2 * (1 - u), y = f.y - 7 * (1 - u); for (let i = 0; i < 4; i++) parts.push({ x: x + (Math.random() - .5) * .5, y: y + (Math.random() - .5) * .5, vx: (Math.random() - .5) * .6, vy: -.4, life: 0, max: .45, c: i ? f.b : '#fff6d0', s: i ? 4 : 6 }); if (k === N) { rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .45, c: f.b }, { x: f.x, y: f.y, r: f.r * .6, t: 0, max: .3, c: '#ffffff' }); burst(f.x, f.y, 40, f.b, 7); if (Math.hypot(f.x - (ents.get(you)?.x ?? 0), f.y - (ents.get(you)?.y ?? 0)) < 12) { shakeUntil = now + 700; shakeAmp = 4; } } }, k * 50); break; }
+    case 'pnova': { if (e) e.atkUntil = now + f.d; sfx('charge', { d: f.d }); const N = Math.round(f.d / 40); for (let k = 0; k < N; k++) setTimeout(() => { if (!running) return; const c = ents.get(f.id) ?? f, u = k / N; for (let i = 0; i < 4; i++) { const an = Math.random() * 6.283, R = f.r * (1 - u) + .4; parts.push({ x: c.x + Math.cos(an) * R, y: c.y + Math.sin(an) * R * .7 - .4, vx: -Math.cos(an) * R * 2, vy: -Math.sin(an) * R * 1.4, life: 0, max: .35, c: i % 2 ? f.b : '#ffffff', s: 3 }); } }, k * 40); setTimeout(() => { if (running) sfx('boom'); }, f.d); break; }
+    case 'twister': { if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 300; } sfx('twister', { d: f.d }); const N = Math.round(f.d / 35); for (let k = 0; k <= N; k++) setTimeout(() => { if (!running) return; const u = k / N, x = f.x + (f.tx - f.x) * u, y = f.y + (f.ty - f.y) * u; for (let i = 0; i < 6; i++) { const h = Math.random() * 1.8, an = k * .9 + i * 1.05, R = .25 + h * .45; parts.push({ x: x + Math.cos(an) * R, y: y - h + Math.sin(an) * R * .3, vx: -Math.sin(an) * 2.4, vy: -.8, life: 0, max: .32, c: i % 3 ? f.b : '#ffffff', s: i % 3 ? 3 : 4 }); } }, k * 35); break; }
+    case 'tele': { for (const [x, y] of [[f.fx, f.fy], [f.x, f.y]]) { rings.push({ x, y, r: 1.2, t: 0, max: .35, c: f.b }); burst(x, y - .5, 22, f.b, 4); } const me2 = ents.get(f.id); if (me2) { me2.x = f.x; me2.y = f.y; me2.snaps = []; if (f.id === you) pred = null; } sfx('teleport'); break; }
+    case 'spin': if (e) e.atkUntil = now + 300; rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .35, c: '#ffe08a' }); burst(f.x, f.y, 26, '#ffd76a', 6); sfx('spin'); break;
+    case 'dash': for (let i = 0; i < 14; i++) { const u = i / 14; parts.push({ x: f.fx + (f.x - f.fx) * u, y: f.fy + (f.y - f.fy) * u, vx: 0, vy: 0, life: 0, max: .4, c: '#ffcf6a', s: 5 }); } sfx('dash'); break;
+    case 'die': burst(f.x, f.y - .3, 26, '#d8f4ff', 5); sfx('mobdie'); break;
     case 'lvl': for (let i = 0; i < 70; i++) { const an = Math.random() * 6.283, r0 = Math.random() * .7; parts.push({ x: f.x + Math.cos(an) * r0, y: f.y + Math.sin(an) * r0 * .5, vx: Math.cos(an) * .6, vy: -3 - Math.random() * 4, life: 0, max: 1.1, c: i % 3 ? '#ffe08a' : '#ffffff', s: i % 4 ? 3 : 5 }); } rings.push({ x: f.x, y: f.y, r: 2.6, t: 0, max: .9, c: '#ffd76a' }, { x: f.x, y: f.y, r: 1.6, t: 0, max: .6, c: '#fff2b0' }); if (f.id === you) texts.push({ x: f.x, y: f.y - 1.6, s: 'LEVEL UP!', c: '#ffd76a', t: 0, big: true }); break;
-    case 'spirits': { if (e) e.atkUntil = now + 300; rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: f.d / 1000, c: f.b }); beep(140, 700, 'triangle', .05);
+    case 'spirits': { if (e) e.atkUntil = now + 300; rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: f.d / 1000, c: f.b }); sfx('spirits', { d: 700 });
       const N = Math.round(f.d / 45); for (let k = 0; k < N; k++) setTimeout(() => { if (!running) return; const c = ents.get(f.id) ?? f, u = k / N;
         for (let i = 0; i < 5; i++) { const an = u * 14 + i * 1.2566, R = f.r * (.3 + .7 * Math.abs(Math.sin(u * 6.28 + i))); parts.push({ x: c.x + Math.cos(an) * R, y: c.y + Math.sin(an) * R * .75, vx: -Math.sin(an) * 2.5, vy: Math.cos(an) * 1.8 - .8, life: 0, max: .4, c: i % 2 ? f.b : '#eefaff', s: i % 2 ? 4 : 3 }); } }, k * 45); break; }
     case 'cone': { if (e) { faceTo(e, f.x + Math.cos(f.a), f.y + Math.sin(f.a)); e.atkUntil = now + 300; } for (const o of [-.45, 0, .45]) slashes.push({ x: f.x, y: f.y, a: f.a + o, t: 0 });
-      for (let i = 0; i <= 22; i++) { const an = f.a - f.w + i / 22 * f.w * 2, R = f.r * (.45 + Math.random() * .55); parts.push({ x: f.x + Math.cos(an) * R, y: f.y + Math.sin(an) * R, vx: Math.cos(an) * 3.5, vy: Math.sin(an) * 3.5, life: 0, max: .35, c: i % 3 ? f.b : '#ffffff', s: 3 }); } beep(260, 160, 'sawtooth', .05); break; }
-    case 'wave': { if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 260; } beep(380, 220, 'square', .035);
+      for (let i = 0; i <= 22; i++) { const an = f.a - f.w + i / 22 * f.w * 2, R = f.r * (.45 + Math.random() * .55); parts.push({ x: f.x + Math.cos(an) * R, y: f.y + Math.sin(an) * R, vx: Math.cos(an) * 3.5, vy: Math.sin(an) * 3.5, life: 0, max: .35, c: i % 3 ? f.b : '#ffffff', s: 3 }); } sfx('slash'); break; }
+    case 'wave': { if (e) { faceTo(e, f.tx, f.ty); e.atkUntil = now + 260; } sfx('wave');
       for (let k = 0; k <= 12; k++) setTimeout(() => { if (!running) return; const u = k / 12, x = f.x + (f.tx - f.x) * u, y = f.y + (f.ty - f.y) * u;
         for (let i = 0; i < 5; i++) parts.push({ x: x + (Math.random() - .5) * .5, y: y + (Math.random() - .5) * .5, vx: (Math.random() - .5), vy: -.6 - Math.random(), life: 0, max: .45, c: i ? f.b : '#ffffff', s: i ? 3 : 5 });
         if (k === 12) burst(x, y, 14, f.b, 4); }, k * 22); break; }
-    case 'chain': { if (e && f.pts.length > 1) { faceTo(e, f.pts[1][0], f.pts[1][1]); e.atkUntil = now + 260; } beep(120, 380, 'sawtooth', .05);
+    case 'chain': { if (e && f.pts.length > 1) { faceTo(e, f.pts[1][0], f.pts[1][1]); e.atkUntil = now + 260; } sfx('zap');
       for (let i = 0; i + 1 < f.pts.length; i++) setTimeout(() => { if (!running) return; const [ax, ay] = f.pts[i], [bx, by] = f.pts[i + 1], n = Math.max(4, Math.round(Math.hypot(bx - ax, by - ay) * 5));
         for (let j = 0; j <= n; j++) { const u = j / n; parts.push({ x: ax + (bx - ax) * u, y: ay + (by - ay) * u, vx: 0, vy: 0, life: 0, max: .55, c: j % 2 ? f.b : '#2a1838', s: j % 2 ? 4 : 3 }); }
         rings.push({ x: bx, y: by, r: .9, t: 0, max: .5, c: f.b }); burst(bx, by - .3, 8, f.b, 2); }, i * 90); break; }
-    case 'buff': rings.push({ x: f.x, y: f.y, r: 1.8, t: 0, max: .5, c: f.b }); burst(f.x, f.y - .4, 24, f.b, 3); beep(440, 220, 'triangle', .05); break;
-    case 'up': if (f.ok) { for (let i = 0; i < 40; i++) parts.push({ x: f.x + (Math.random() - .5), y: f.y, vx: 0, vy: -3 - Math.random() * 3, life: 0, max: .8, c: '#ffe08a', s: 3 }); beep(780, 300, 'triangle', .06); } else { burst(f.x, f.y - .4, 20, '#8a7a9a', 3); beep(120, 300, 'sawtooth', .05); } break;
-    case 'loot': { texts.push({ x: f.x, y: f.y - .4, s: `Coleta ×${f.n}`, c: '#ffe08a', t: 0, big: false }); burst(f.x, f.y - .3, 8, '#ffe08a', 2); beep(520 + f.n * 60, 90, 'triangle', .05); break; }
-    case 'heal': burst(f.x, f.y - .4, 10, '#7dffa1', 2); beep(520, 120, 'sine', .05); break;
-    case 'nova': rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: f.d / 1000, c: f.b ?? '#7fe3ff', tele: true }); beep(90, 900, 'sawtooth', .05); setTimeout(() => { if (running) { rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .4, c: f.b ?? '#d9f7ff' }); burst(f.x, f.y, 70, f.b ?? '#bdf0ff', 12); beep(70, 400, 'square', .07); } }, f.d); break;
+    case 'buff': rings.push({ x: f.x, y: f.y, r: 1.8, t: 0, max: .5, c: f.b }); burst(f.x, f.y - .4, 24, f.b, 3); sfx('buff'); break;
+    case 'up': if (f.ok) { for (let i = 0; i < 40; i++) parts.push({ x: f.x + (Math.random() - .5), y: f.y, vx: 0, vy: -3 - Math.random() * 3, life: 0, max: .8, c: '#ffe08a', s: 3 }); sfx('success'); } else { burst(f.x, f.y - .4, 20, '#8a7a9a', 3); sfx('fail'); } break;
+    case 'loot': { texts.push({ x: f.x, y: f.y - .4, s: `Coleta ×${f.n}`, c: '#ffe08a', t: 0, big: false }); burst(f.x, f.y - .3, 8, '#ffe08a', 2); sfx('coin', { n: f.n }); break; }
+    case 'heal': burst(f.x, f.y - .4, 10, '#7dffa1', 2); sfx('heal'); break;
+    case 'nova': rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: f.d / 1000, c: f.b ?? '#7fe3ff', tele: true }); sfx('charge', { d: f.d }); setTimeout(() => { if (running) { rings.push({ x: f.x, y: f.y, r: f.r, t: 0, max: .4, c: f.b ?? '#d9f7ff' }); burst(f.x, f.y, 70, f.b ?? '#bdf0ff', 12); sfx('boom'); } }, f.d); break;
   }
 }
 function updateHud() {
@@ -353,7 +353,7 @@ let bossShown = 0;
 function updateBoss(a: Ent) {
   let best: Ent | null = null, bd = 16; for (const e of ents.values()) if (e.k === 'm' && e.info?.mob && MOBS[e.info.mob]?.boss) { const d = Math.hypot(e.x - a.x, e.y - a.y); if (d < bd) { bd = d; best = e; } }
   const bar = $('#bossbar'); if (!best) { if (bossShown) { bar.style.display = 'none'; document.body.classList.remove('boss'); bossShown = 0; } return; }
-  if (bossShown !== best.id) { bossShown = best.id; bar.style.display = 'block'; document.body.classList.add('boss'); bar.querySelector('b')!.textContent = `${best.info.wb ? '☠ ' : ''}${MOBS[best.info.mob].name}${best.info.wb ? ' Desperto' : ''} · Nv ${MOBS[best.info.mob].level}`; beep(110, 700, 'sawtooth', .04); }
+  if (bossShown !== best.id) { bossShown = best.id; bar.style.display = 'block'; document.body.classList.add('boss'); bar.querySelector('b')!.textContent = `${best.info.wb ? '☠ ' : ''}${MOBS[best.info.mob].name}${best.info.wb ? ' Desperto' : ''} · Nv ${MOBS[best.info.mob].level}`; sfx('roar'); }
   bar.querySelector<HTMLElement>('i')!.style.width = `${best.hp ?? 100}%`;
 }
 function renderShop() {
@@ -729,9 +729,6 @@ function mapCard(m: GameMap) {
   el.innerHTML = ''; const pic = document.createElement('img'); pic.src = im.src; pic.alt = ''; const nm = document.createElement('div'); nm.textContent = m.name; el.append(pic, nm);
   el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
 }
-const artsLbl = () => { $('#arts').textContent = artsOn() ? 'Visual: Artes' : 'Visual: 3D'; };
-$('#arts').onclick = () => { setArts(!artsOn()); artsLbl(); log(artsOn() ? 'Visual com as artes pintadas.' : 'Visual com os modelos 3D.', 'sys'); };
-artsLbl();
 onArts(() => { if (running) { drawPortrait(); renderInv(); } });
 function applyGfx() { gfx.hd = quality > 0; resize(); chunks.clear(); labels.clear(); $('#gfx').textContent = gfxAuto ? `Gráf: Auto (${QNAME[quality]})` : `Gráf: ${QNAME[quality]}`; }
 $('#gfx').onclick = () => { if (gfxAuto) { gfxAuto = false; quality = 3; } else if (quality > 0) quality--; else { gfxAuto = true; quality = 2; } try { localStorage.setItem('em_gfx', gfxAuto ? 'auto' : String(quality)); } catch { /* */ } gfxHold = performance.now() + 4000; applyGfx(); };
@@ -798,7 +795,7 @@ function frame(ts: number) {
     else if (e.id === you) { const l = s[s.length - 1], p0 = s[s.length - 2]; if (l) { let tx = l.x, ty = l.y; if (p0 && l.t > p0.t) { const age = Math.min(110, ts - l.t), span = l.t - p0.t; tx += (l.x - p0.x) / span * age; ty += (l.y - p0.y) / span * age; } const k = Math.min(1, dt * 22); e.x += (tx - e.x) * k; e.y += (ty - e.y) * k; } }
     else if (s.length) { let a = s[0], b = s[s.length - 1]; for (let i = 0; i < s.length - 1; i++) if (s[i].t <= renderT && s[i + 1].t >= renderT) { a = s[i]; b = s[i + 1]; break; } const u = b.t > a.t ? Math.max(0, Math.min(1, (renderT - a.t) / (b.t - a.t))) : 1; if (renderT > s[s.length - 1].t) { e.x = b.x; e.y = b.y; } else { e.x = a.x + (b.x - a.x) * u; e.y = a.y + (b.y - a.y) * u; } }
     const dx = e.x - px, dy = e.y - py, mv = Math.hypot(dx, dy); e.moving = mv > .003;
-    if (e.moving && e.k === 'p' && Math.floor(e.anim / 2) !== e.stepN) { e.stepN = Math.floor(e.anim / 2); const tt = map.tiles[Math.floor(e.y) * map.w + Math.floor(e.x)]; if (tt === T.SNOW) { prints.push({ x: e.x + (e.stepN % 2 ? .12 : -.12), y: e.y, t: 0 }); if (prints.length > 140) prints.shift(); } else if (tt !== T.WATER) parts.push({ x: e.x, y: e.y + .1, vx: (Math.random() - .5) * .8, vy: -.5, life: 0, max: .35, c: tt === T.SAND ? '#e9cf94' : tt === T.DIRT ? '#b79a70' : '#d8d2c2', s: 2 }); }
+    if (e.moving && e.k === 'p' && Math.floor(e.anim / 2) !== e.stepN) { e.stepN = Math.floor(e.anim / 2); if (e.id === you) stepSound(map.id); const tt = map.tiles[Math.floor(e.y) * map.w + Math.floor(e.x)]; if (tt === T.SNOW) { prints.push({ x: e.x + (e.stepN % 2 ? .12 : -.12), y: e.y, t: 0 }); if (prints.length > 140) prints.shift(); } else if (tt !== T.WATER) parts.push({ x: e.x, y: e.y + .1, vx: (Math.random() - .5) * .8, vy: -.5, life: 0, max: .35, c: tt === T.SAND ? '#e9cf94' : tt === T.DIRT ? '#b79a70' : '#d8d2c2', s: 2 }); }
     if (e.moving) { e.anim += mv * 1.8; if (ts > e.atkUntil) e.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 2 : 3) : dy > 0 ? 0 : 1; }
   }
   const a = ents.get(you);
@@ -812,7 +809,7 @@ function frame(ts: number) {
   }
   const W = canvas.width, H = canvas.height, sh = ts < shakeUntil ? shakeAmp * (shakeUntil - ts) / 160 / 32 : 0;
   if (chunkMap !== map.id) buildRows(map);
-  if (R3.mapId() !== map.id) { mapCard(map); R3.clearEnts(); const mm = map; R3.buildMap(mm, (cx, cy) => bakeChunk(mm, cx, cy), n => npcLooks[n.look]); }
+  if (R3.mapId() !== map.id) { mapCard(map); setScene(map.id, map.safe); R3.clearEnts(); const mm = map; R3.buildMap(mm, (cx, cy) => bakeChunk(mm, cx, cy), n => npcLooks[n.look]); }
   R3.placeCam(camX, camY, (Math.random() - .5) * sh, (Math.random() - .5) * sh);
   if (a) {
     if (holdAtk && !target) { const w = toWorld(curX, curY), m = mobAt(w.x, w.y) ?? nearestMob(7); if (m) attack(m); }
