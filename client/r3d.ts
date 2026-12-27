@@ -437,8 +437,9 @@ function lam(md: Mdl, col: string, glowy = false): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ color: col, flatShading: !roundOn }); if (glowy) { m.emissive.set(col); m.emissiveIntensity = .9; (m as any).userData.glow = 1; } md.mats.push(m); return m;
 }
 /** Material com brilho de luz (ouro, vidro, pedras): reflexo branco por cima da cor. */
+let matteOn = false; // 0.61: bichos foscos, sem brilho de plástico (ligado enquanto monta um monstro, pet ou montaria)
 function shiny(md: Mdl, col: string, glow = 0, opacity = 1): THREE.MeshPhongMaterial {
-  const m = new THREE.MeshPhongMaterial({ color: col, shininess: 90, specular: new THREE.Color('#ffffff'), flatShading: false, transparent: opacity < 1, opacity }); if (glow) { m.emissive.set(col); m.emissiveIntensity = glow; } md.mats.push(m as any); return m;
+  const mat = matteOn && !glow && opacity >= 1, m = new THREE.MeshPhongMaterial({ color: col, shininess: mat ? 6 : 90, specular: new THREE.Color(mat ? '#1c1a1e' : '#ffffff'), flatShading: false, transparent: opacity < 1, opacity }); if (glow) { m.emissive.set(col); m.emissiveIntensity = glow; } md.mats.push(m as any); return m;
 }
 /** Olhos grandes e expressivos, no estilo da gelatina: branco, íris colorida, pupila e reflexo. */
 /** Olhos de monstro (desde a 0.57, mais sombrios): órbita escura, íris amendoada brilhando, pupila em fenda e sobrancelha pesada. */
@@ -447,6 +448,29 @@ function cuteEyes(md: Mdl, parent: THREE.Object3D, x: number, y: number, z: numb
   for (const sx of [-1, 1]) { const e = new THREE.Group(); e.position.set(sx * x, y, z); e.rotation.y = sx * .3; e.rotation.z = sx * -.28; parent.add(e);
     mesh(md, RSPH0, so, e, 0, 0, 0, r * 1.05, r * .75, r * .6); mesh(md, RSPH0, ir, e, 0, 0, r * .4, r * .85, r * .48, r * .3); mesh(md, RSPH0, pu, e, 0, 0, r * .6, r * .14, r * .42, r * .15); mesh(md, RSPH0, hi, e, -r * .3, r * .18, r * .66, r * .08, r * .08, r * .05);
     mesh(md, RBOX, br, e, 0, r * .62, r * .25, r * 1.8, r * .32, r * .5, 0, 0, sx * (angry ? -.35 : -.15)); }
+}
+/** Pelagem de verdade (0.61): milhares de fios finos saindo da superfície dos corpos redondos, penteados para trás e para baixo,
+ *  escuros na raiz e claros na ponta. Tudo vira um desenho só por parte do corpo (uma chamada de desenho), e no gráfico baixo há menos fios. */
+function furOn(md: Mdl, list: THREE.Mesh[], dens: number, len: number, root: string, tip: string, comb: [number, number, number] = [0, -.45, -.55]) {
+  const n0 = Math.round(dens * (qual >= 2 ? 1 : qual >= 1 ? .55 : .3)); if (n0 <= 0) return;
+  const byParent = new Map<THREE.Object3D, THREE.Mesh[]>(); for (const m of list) { if (!m || !m.parent) continue; let l = byParent.get(m.parent); if (!l) byParent.set(m.parent, l = []); l.push(m); }
+  const cR = new THREE.Color(root), cT = new THREE.Color(tip), q = new THREE.Quaternion(), d = new THREE.Vector3(), nrm = new THREE.Vector3(), base = new THREE.Vector3(), tp = new THREE.Vector3(), side = new THREE.Vector3(), cb = new THREE.Vector3(...comb).normalize();
+  let sd = 4242; const rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (const [parent, ms] of byParent) {
+    const pos: number[] = [], col: number[] = [];
+    for (const m of ms) { m.updateMatrix(); q.setFromRotationMatrix(new THREE.Matrix4().extractRotation(m.matrix)); const s = m.scale, area = s.x * s.y + s.y * s.z + s.x * s.z, n = Math.round(n0 * area / .12);
+      for (let i = 0; i < n; i++) { const u = rr() * 2 - 1, a = rr() * Math.PI * 2, r0 = Math.sqrt(1 - u * u); d.set(r0 * Math.cos(a), u, r0 * Math.sin(a)); if (d.y < -.55 && rr() < .7) continue;
+        base.set(d.x * s.x, d.y * s.y, d.z * s.z).applyQuaternion(q).add(m.position); nrm.set(d.x / s.x, d.y / s.y, d.z / s.z).applyQuaternion(q).normalize();
+        const L = len * (.6 + rr() * .7); tp.copy(nrm).multiplyScalar(L * .55).addScaledVector(cb, L * .95).add(base); side.crossVectors(nrm, cb).normalize().multiplyScalar(L * .11 + .004);
+        const t2 = rr() * .5, c0 = cR.clone().lerp(cT, t2 * .4), c1 = cR.clone().lerp(cT, .55 + t2);
+        pos.push(base.x - side.x, base.y - side.y, base.z - side.z, base.x + side.x, base.y + side.y, base.z + side.z, tp.x, tp.y, tp.z); col.push(c0.r, c0.g, c0.b, c0.r, c0.g, c0.b, c1.r, c1.g, c1.b); } }
+    if (!pos.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); md.geos.push(g);
+    const mt = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); (mt as any).userData.glow = 1; md.mats.push(mt); const o = new THREE.Mesh(g, mt); o.castShadow = true; o.userData.fur = true; parent.add(o); }
+}
+function furBody(md: Mdl, root: THREE.Object3D, mats: THREE.Material[], dens: number, len: number, rootC: string, tipC: string, deep = false) {
+  const set = new Set(mats), list: THREE.Mesh[] = []; const ok = (o: THREE.Object3D) => { const m = o as THREE.Mesh; if (m.isMesh && set.has(m.material as THREE.Material) && (m.geometry as any).type !== 'ConeGeometry' && Math.min(m.scale.x, m.scale.y, m.scale.z) > .02) list.push(m); };
+  if (deep) root.traverse(ok); else root.children.forEach(ok);
+  furOn(md, list, dens, len, rootC, tipC);
 }
 const V0 = new THREE.Vector3(), V1 = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
 /** Membro em segmentos (perna de aranha, de inseto): cilindros ligando os pontos, com uma bolinha em cada junta. */
@@ -867,7 +891,7 @@ function mobLook(md: Mdl, key: string, b: THREE.Object3D, cols: [string, string,
   void c1; void c2;
 }
 /** Monta um monstro pelo tipo de corpo, com altura h (em tiles) e as cores da arte original. */
-function creature(key: string, cols: [string, string, string], h: number, emiss: string | null = null): Mdl { softOn = true; try { return creatureRaw(key, cols, h, emiss); } finally { softOn = false; } }
+function creature(key: string, cols: [string, string, string], h: number, emiss: string | null = null): Mdl { softOn = true; const mo = matteOn; matteOn = !/slime/.test(key); try { return creatureRaw(key, cols, h, emiss); } finally { softOn = false; matteOn = mo; } }
 function creatureRaw(key: string, cols: [string, string, string], h: number, emiss: string | null = null): Mdl {
   const md = newMdl(), a = ARCH[key] ?? 'biped', [c1, c2, c3] = cols, b = md.body; md.arch = a;
   const M1 = lam(md, c1), M2 = lam(md, c2), EYE = lam(md, c3 === c1 ? '#ffe08a' : c3, true);
@@ -903,6 +927,7 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
         return p; });
       const tail = new THREE.Group(); tail.position.set(0, .66, -.48); b.add(tail); limb(md, tail, [[0, 0, 0], [0, -.12, -.12], [0, -.08, -.3], [0, .06, -.42]], .03, TN); mesh(md, RSPH, BR, tail, 0, .1, -.46, .06, .07, .08); for (let i = 0; i < 5; i++) mesh(md, RCONE, BR, tail, (i - 2) * .02, .14, -.48, .025, .12, .02, -.6, 0, (i - 2) * .3);
       { const root = new THREE.Group(); root.position.set(0, .86, .08); b.add(root); for (const sx of [-1, 1]) { const p = new THREE.Group(); p.userData.s = sx; p.rotation.z = sx * .5; root.add(p); hawkWing(md, p, sx, .95, c2, '#ffe08a', 0); mergeWing(md, p, '#8a6a40', '#f2ede2', 0); md.wings.push(p); } }
+      furBody(md, b, [TN, TN2], 200, .035, '#7a5228', '#e0b070'); for (const l of md.legs) furBody(md, l, [TN, TN2], 160, .02, '#7a5228', '#e0b070');
       md.beastV2 = true; break;
     } // falls through only when roundOn is false
     case 'beast': if (roundOn && key === 'pet_fenrir') { // Fenrir (0.60): o lobo gigante da mitologia nórdica, enorme e musculoso, pelagem grossa e eriçada, juba, boca aberta com presas, olhos de gelo e restos da corrente quebrada
@@ -928,6 +953,7 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
         mesh(md, RSPH, F1, p, 0, -.06, 0, .12, .16, .13); mesh(md, RSPH, FD, p, 0, -.64, .04, .085, .05, .11); for (const t of [-1, 0, 1]) mesh(md, RCONE, TH, p, t * .04, -.66, .15, .014, .06, .014, Math.PI / 2 + .6);
         if (front) { mesh(md, TOR, CH, p, 0, -.48, .01, .08, .08, .5, Math.PI / 2); mesh(md, TOR, CH, p, .06, -.56, .06, .03, .03, .5, 0, 1, 0); mesh(md, TOR, CH, p, .08, -.6, .1, .03, .03, .5, .6, 0, 0); }
         return p; });
+      { const FM = [F1, F2, FD, BL], r0 = '#2a2e3a', t0 = '#c4ccda'; furBody(md, b, FM, 300, .075, r0, t0); furBody(md, nk, FM, 300, .09, r0, t0); furBody(md, hd, FM, 200, .022, r0, t0); furBody(md, tail, FM, 300, .09, r0, t0); for (const l of md.legs) furBody(md, l, FM, 220, .03, r0, t0); }
       md.beastV2 = true; break;
     }
     if (roundOn) { // lobo de verdade (0.57): corpo comprido e esguio, peito fundo, pernas longas, focinho comprido, orelhas pontudas, cauda peluda
@@ -952,6 +978,7 @@ function creatureRaw(key: string, cols: [string, string, string], h: number, emi
       if (star) for (let i = 0; i < 6; i++) mesh(md, OCT, shiny(md, '#fff4d8', 1), b, Math.cos(i * 1.3) * .22, .66 + Math.sin(i * 2.2) * .14, Math.sin(i * 1.3) * .35, .025, .04, .025);
       if (a === 'griffin') { const root = new THREE.Group(); root.position.set(0, .8, .05); b.add(root); for (const sx of [-1, 1]) { const p = new THREE.Group(); root.add(p); smoothWing(md, p, sx, .6, false, c2, lam(md, c2), 0); mergeWing(md, p, c2, c2, 0); md.wings.push(p); }
         mesh(md, RSPH, shiny(md, '#f6f2ea'), hd, 0, .04, .02, .16, .15, .17); mesh(md, RCONE, shiny(md, '#f2c040'), hd, 0, -.02, .2, .07, .2, .06, Math.PI / 2 + .35); mesh(md, RCONE, shiny(md, '#ffffff'), hd, 0, .16, -.12, .08, .2, .04, -.6); }
+      { const FM = [F1, F2, belly], r0 = shade(c1, dk - 30), t0 = shade(c1, dk + 40), k = key === 'pet_unicorn' ? .45 : 1; furBody(md, b, FM, 260, .06 * k, r0, t0); furBody(md, nk, FM, 260, .06 * k, r0, t0); furBody(md, hd, FM, 180, .02 * k, r0, t0); furBody(md, tail, FM, 260, .07 * k, r0, t0); for (const l of md.legs) furBody(md, l, FM, 200, .025 * k, r0, t0); }
       md.beastV2 = true; break;
     } else {
       md.quad = true; mesh(md, BOX, M1, b, 0, .48, 0, .32, .3, .72); const hd = new THREE.Group(); hd.position.set(0, .58, .4); b.add(hd); md.head = hd;
@@ -1347,6 +1374,7 @@ function mountModel(key: string): Mdl {
     bakeModel(md); return md; }
   // dragão chinês (0.58.1): cabeça grande com chifres de cervo ramificados, bigodes longos, crina de fogo, boca com dentes;
   // corpo serpenteante que afina até a cauda, escamas, crista de espinhos, barriga em placas douradas, 4 patas com garras e tufo na cauda
+  const mo0 = matteOn; matteOn = true; // escamas foscas (0.61)
   const md = newMdl(), b = md.body; md.float = true; md.hover = .55; md.segs = []; md.saddle = .2; b.scale.setScalar(1.6); b.position.z = .2;
   const R1 = shiny(md, '#c81e26', .1), SC = shiny(md, '#a3161e', .06), GB = shiny(md, '#f0be4a', .18), MN = shiny(md, '#ff8a22', .45), IV = shiny(md, '#efe3bd', .1), DK = shiny(md, '#1a0808'), TG = shiny(md, '#d0485a');
   const N = 18, d = .17; let prev: THREE.Object3D = b;
@@ -1386,7 +1414,7 @@ function mountModel(key: string): Mdl {
     for (let f = 0; f < 5; f++) mesh(md, RCONE, f % 2 ? GB : MN, hd, sx * (.05 + f * .03), .09 - f * .035, -.15 - f * .01, .05, .3 - f * .02, .035, -1.75 + f * .15, 0, sx * (.3 + f * .18)); }
   const sd = new THREE.Group(); sd.position.set(0, .2, -.04); md.segs[2].add(sd); mesh(md, RBOX, lam(md, '#3a1a1a'), sd, 0, 0, 0, .3, .05, .34); mesh(md, RBOX, shiny(md, '#d9a640', .3), sd, 0, .02, 0, .32, .025, .36);
   for (const sx of [-1, 1]) mesh(md, RBOX, lam(md, '#2a1010'), sd, sx * .17, -.1, 0, .02, .2, .05);
-  md.segs.forEach((g, i) => { g.rotation.y = Math.sin(-i * .55) * .12; }); md.h = 1.4; md.shadow.scale.set(.9, 1, 1.7); md.g.position.y = md.hover; bakeModel(md); return md;
+  md.segs.forEach((g, i) => { g.rotation.y = Math.sin(-i * .55) * .12; }); md.h = 1.4; md.shadow.scale.set(.9, 1, 1.7); md.g.position.y = md.hover; matteOn = mo0; bakeModel(md); return md;
 }
 /** Pose de montado: pernas abertas e dobradas por cima da animação. */
 function ridePose(p: MD.Puppet) {
@@ -1545,7 +1573,7 @@ function animate(md: Mdl, e: EntLike, o: SyncOpts) {
 /** Silhueta do seu personagem: aparece só onde ele está escondido atrás de casas, árvores e paredes. */
 const GHOST = new THREE.MeshBasicMaterial({ color: 0xcfe8ff, transparent: true, opacity: .4, depthWrite: false, depthFunc: THREE.GreaterDepth, fog: false });
 function addGhost(md: Mdl) {
-  md.ghost = true; const list: THREE.Mesh[] = []; md.g.traverse(o => { o.layers.set(1); if ((o as THREE.Mesh).isMesh && !(o as any).isSprite) list.push(o as THREE.Mesh); });
+  md.ghost = true; const list: THREE.Mesh[] = []; md.g.traverse(o => { o.layers.set(1); if ((o as THREE.Mesh).isMesh && !(o as any).isSprite && !o.userData.fur) list.push(o as THREE.Mesh); });
   for (const m of list) {
     const sk = m as unknown as THREE.SkinnedMesh;
     if (sk.isSkinnedMesh) { const gm = new THREE.SkinnedMesh(sk.geometry, GHOST); gm.bind(sk.skeleton, sk.bindMatrix); gm.position.copy(sk.position); gm.quaternion.copy(sk.quaternion); gm.scale.copy(sk.scale); gm.frustumCulled = false; gm.castShadow = false; gm.layers.set(2); sk.parent!.add(gm); continue; }
