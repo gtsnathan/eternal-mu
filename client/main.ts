@@ -882,11 +882,12 @@ function frame(ts: number) {
   g.textAlign = 'center';
   for (const n of map.npcs) { const [X, Y, ok] = P(n.x, n.id === 'bau' ? 1.4 : 2.35, n.y); if (!ok) continue; label(X, Y, n.name, '#ffe08a'); if (n.shop && n.id !== 'bau' && n.id !== 'prensa') label(X, Y - 12 + Math.sin(ts / 260) * 2, '$', '#ffd76a'); }
   for (const p of map.portals) { const [X, Y, ok] = P(p.x, 3.35, p.y); if (!ok) continue; label(X, Y, p.mr ? `👑 ${p.label} (MR ${p.mr})` : p.y > 30 && map.id === 'solmira' ? `👑 ${p.label} (Nv ${p.lvl})` : `» ${p.label}${p.lvl ? ` (Nv ${p.lvl})` : ''}`, me && (p.lvl && me.level < p.lvl || p.mr && (me.mr ?? 0) < p.mr) ? '#ff9b8e' : p.mr || p.y > 30 && map.id === 'solmira' ? '#ffd76a' : '#d6bcff'); }
+  const hoverW = matchMedia('(pointer: fine)').matches && curX ? R3.groundAt(curX, curY) : null;
   for (const e of [...ents.values()].filter(x => x.id !== you).concat(ents.get(you) ?? [])) { // o seu nome e sua vida por último: nunca ficam por baixo das barras dos monstros
     if (e.k === 's') continue;
     if (e.k === 'd') { // nome só de itens especiais, ou de qualquer item bem perto de você (0.57): a tela não fica coberta de nomes
-      const dd = e.info.key ? ITEMS[e.info.key] : null, special = !!dd && (!!dd.set || (e.info.rarity ?? 0) > 0 || (e.info.pl ?? 0) >= 7 || ['box', 'jewel', 'wings', 'pack', 'pet'].includes(dd.kind) || (dd.price ?? 0) >= 10000), meE = ents.get(you);
-      if (!special && !(meE && Math.hypot(e.x - meE.x, e.y - meE.y) < 2.6)) continue;
+      const dd = e.info.key ? ITEMS[e.info.key] : null, special = !!dd && (!!dd.set || (e.info.rarity ?? 0) >= 2 || (e.info.pl ?? 0) >= 7 || ['box', 'jewel', 'wings', 'pet'].includes(dd.kind));
+      if (!special && !(hoverW && Math.hypot(e.x - hoverW.x, e.y - hoverW.y) < .8)) continue; // 0.58.2: itens comuns e moedas só mostram o nome com o mouse em cima
       const [X, Y, ok] = P(e.x, 1.05, e.y); if (!ok) continue; label(X, Y, e.info.key ? `${cmpItem({ key: e.info.key, rarity: e.info.rarity })?.arrow === '▲' ? '▲ ' : ''}${ITEMS[e.info.key].name}${e.info.pl ? ` +${e.info.pl}` : ''}${e.info.rarity >= 2 ? ` · ${RARITY[e.info.rarity].name}` : ''}` : `${e.info.gold} moedas`, e.info.key ? (ITEMS[e.info.key].set ? '#ffd76a' : e.info.rarity ? RARITY[e.info.rarity].color : (e.info.pl ?? 0) >= 9 ? '#ffb5f0' : (e.info.pl ?? 0) >= 5 ? '#bfe3ff' : RARITY[0].color) : '#f0d27a'); continue; }
     const [X, Y, ok] = P(e.x, R3.headH(e.id) + .22, e.y); if (!ok) continue; const boss = e.k === 'm' && MOBS[e.info.mob].boss, bw = boss ? 72 : 32;
     if (e.k === 'p' && e.info.ti) label(X, Y - 19, `✦ ${e.info.ti} ✦`, '#ffd76a');
