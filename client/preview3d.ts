@@ -21,6 +21,12 @@ const ready = () => new Promise<boolean>(res => {
   tick();
 });
 
+/** Confere se a imagem tem algum ponto desenhado (evita trocar o desenho antigo por um quadro vazio). */
+function drewSomething(src: HTMLCanvasElement) {
+  const c = document.createElement('canvas'); c.width = 40; c.height = 46; const x = c.getContext('2d'); if (!x) return true;
+  x.drawImage(src, 0, 0, 40, 46); const d = x.getImageData(0, 0, 40, 46).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 20) n++;
+  return n > 30;
+}
 /** Desenha cada personagem e troca o desenho antigo pela imagem 3D. */
 export async function renderAll(list: Want[]) {
   if (!list.length || !(await ready())) return;
@@ -36,6 +42,7 @@ export async function renderAll(list: Want[]) {
       const cam = new THREE.PerspectiveCamera(28, W / H, .05, 100), fit = Math.max(size.y, size.x * H / W) * 1.12, dist = fit / 2 / Math.tan(THREE.MathUtils.degToRad(14));
       cam.position.set(c.x, c.y + size.y * .08, c.z + dist); cam.lookAt(c.x, c.y, c.z);
       r.render(scene, cam);
+      if (!drewSomething(r.domElement)) continue; // imagem vazia: fica o desenho antigo
       const img = new Image(); img.alt = ''; img.className = 'char3d'; img.src = r.domElement.toDataURL('image/png');
       w.el.replaceWith(img);
     } catch (e) { console.warn('boneco 3D', e); }
