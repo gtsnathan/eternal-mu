@@ -66,7 +66,7 @@ async function onlineNow(env: Env) {
   }
   return statusCache;
 }
-const toRooms = (env: Env, path: string, body: unknown) => Promise.all(MAP_IDS.map(id => env.MAP_ROOM.get(env.MAP_ROOM.idFromName(id + ':e'), { locationHint: 'enam' }).fetch(new Request('https://room' + path, { method: 'POST', body: JSON.stringify(body) })).then(r => r.json() as Promise<any>).catch(() => ({}))));
+const toRooms = (env: Env, path: string, body: unknown) => Promise.all(MAP_IDS.map(id => env.MAP_ROOM.get(env.MAP_ROOM.idFromName(id + ':s'), { locationHint: 'sam' }).fetch(new Request('https://room' + path, { method: 'POST', body: JSON.stringify(body) })).then(r => r.json() as Promise<any>).catch(() => ({}))));
 async function admin(req: Request, env: Env, path: string, b: any, adminId: number): Promise<Response> {
   const db = env.DB, audit = (action: string, detail: unknown) => db.prepare('INSERT INTO admin_log(admin_id,action,detail,at) VALUES(?,?,?,?)').bind(adminId, action, JSON.stringify(detail).slice(0, 2000), Date.now()).run();
   if (path === '/api/admin/config' && req.method === 'GET') {
@@ -243,7 +243,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     const add = ['str', 'agi', 'vit', 'ene'].map(k => body[k] ?? 0); if (add.some(v => !Number.isInteger(v) || v < 0 || v > 1e6)) return err('Valores inválidos.');
     const total = add.reduce((a, b) => a + b, 0); if (!total) return err('Escolha ao menos 1 ponto.');
     const c = await db.prepare('SELECT id,map,points FROM characters WHERE id=? AND account_id=?').bind(+pts[1], me.id).first<{ id: number; map: string; points: number }>(); if (!c) return err('Personagem não encontrado.', 404);
-    const live = await env.MAP_ROOM.get(env.MAP_ROOM.idFromName(c.map + ':e'), { locationHint: 'enam' }).fetch(new Request('https://room/addstats', { method: 'POST', body: JSON.stringify({ char: c.id, add }) })).then(r => r.json() as Promise<any>).catch(() => ({}));
+    const live = await env.MAP_ROOM.get(env.MAP_ROOM.idFromName(c.map + ':s'), { locationHint: 'sam' }).fetch(new Request('https://room/addstats', { method: 'POST', body: JSON.stringify({ char: c.id, add }) })).then(r => r.json() as Promise<any>).catch(() => ({}));
     if (live.handled) { if (live.error) return err(live.error); return json({ ok: 1 }); }
     const u = await db.prepare('UPDATE characters SET str=str+?,agi=agi+?,vit=vit+?,ene=ene+?,points=points-? WHERE id=? AND account_id=? AND points>=?').bind(...add, total, c.id, me.id, total).run();
     if (!u.meta.changes) return err('Pontos insuficientes.'); return json({ ok: 1 });
@@ -279,7 +279,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   if (del && req.method === 'POST') {
     // se o personagem estiver no jogo, tira do mapa antes (senão a próxima gravação dele falharia sem fim)
     const dc = await db.prepare('SELECT id,map FROM characters WHERE id=? AND account_id=?').bind(+del[1], me.id).first<{ id: number; map: string }>();
-    if (dc && MAP_IDS.includes(dc.map)) await env.MAP_ROOM.get(env.MAP_ROOM.idFromName(dc.map + ':e'), { locationHint: 'enam' }).fetch(new Request('https://room/dropchar', { method: 'POST', body: JSON.stringify({ char: dc.id }) })).catch(() => null);
+    if (dc && MAP_IDS.includes(dc.map)) await env.MAP_ROOM.get(env.MAP_ROOM.idFromName(dc.map + ':s'), { locationHint: 'sam' }).fetch(new Request('https://room/dropchar', { method: 'POST', body: JSON.stringify({ char: dc.id }) })).catch(() => null);
     await db.batch([db.prepare('DELETE FROM items WHERE char_id=(SELECT id FROM characters WHERE id=? AND account_id=?)').bind(+del[1], me.id), db.prepare('DELETE FROM characters WHERE id=? AND account_id=?').bind(+del[1], me.id), db.prepare('DELETE FROM guilds WHERE NOT EXISTS (SELECT 1 FROM guild_members m WHERE m.guild_id=guilds.id)')]);
     return json({ characters: await listChars(env, me.id) });
   }
@@ -295,7 +295,7 @@ export default {
       const c = await env.DB.prepare('SELECT id,map FROM characters WHERE id=? AND account_id=?').bind(Number(url.searchParams.get('char')), me.id).first<{ id: number; map: string }>();
       if (!c || !MAP_IDS.includes(c.map)) return err('Personagem inválido.', 404);
       const headers = new Headers(req.headers); headers.set('x-char', String(c.id)); headers.set('x-map', c.map);
-      return env.MAP_ROOM.get(env.MAP_ROOM.idFromName(c.map + ':e'), { locationHint: 'enam' }).fetch(new Request(req.url, { headers }));
+      return env.MAP_ROOM.get(env.MAP_ROOM.idFromName(c.map + ':s'), { locationHint: 'sam' }).fetch(new Request(req.url, { headers }));
     }
     if (url.pathname.startsWith('/api/')) return api(req, env, url.pathname);
     return new Response('Not found', { status: 404 });

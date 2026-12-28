@@ -237,7 +237,7 @@ export class MapRoom {
   private send(p: Player, m: unknown) { try { p.ws.send(JSON.stringify(m)); } catch { /* fechando */ } }
   private send_all(s: string) { for (const p of this.players.values()) try { p.ws.send(s); } catch { /* fechando */ } }
   private stats(p: Player) { const s = derive(p, p.items), n = Date.now(); if (n < p.buffAtk) s.atk = Math.floor(s.atk * 1.3); if (n < p.buffDef) s.def = Math.floor(s.def * 1.4); return s; }
-  private stub(id: string) { return this.env.MAP_ROOM.get(this.env.MAP_ROOM.idFromName(id + ':e'), { locationHint: 'enam' }); }
+  private stub(id: string) { return this.env.MAP_ROOM.get(this.env.MAP_ROOM.idFromName(id + ':s'), { locationHint: 'sam' }); }
   private sendMe(p: Player) {
     const s = this.stats(p); p.meDirty = false;
     this.send(p, { t: 'me', hp: Math.ceil(p.hp), mp: Math.floor(p.mp), maxHp: s.maxHp, maxMp: s.maxMp, xp: p.xp, xpNext: xpToNext(p.level), level: p.level, points: p.points, str: p.str, agi: p.agi, vit: p.vit, ene: p.ene, atk: s.atk, def: s.def, resets: p.resets, mr: p.mr, ml: p.ml, mxp: p.mxp, mxpNext: masterNext(p.ml), mpts: p.mpts, mtree: p.mtree, gold: p.gold, dead: p.deadUntil > 0, quest: p.quest, loot: p.streak, lootMs: Math.max(0, p.streakUntil - Date.now()) });
@@ -513,7 +513,7 @@ export class MapRoom {
       this.mobs.set(m.eid, m);
     }
     for (const p of this.players.values()) this.sys(p, `⚜ INVASÃO DOURADA em ${this.map.name}! 8 monstros dourados apareceram por 10 minutos: muito mais XP, moedas, baús e joias.`);
-    for (const id of MAP_IDS) if (id !== this.mapId) this.env.MAP_ROOM.get(this.env.MAP_ROOM.idFromName(id + ':e'), { locationHint: 'enam' }).fetch(new Request('https://room/news', { method: 'POST', body: JSON.stringify({ m: `⚜ Invasão Dourada começou em ${this.map.name} (10 minutos)!` }) })).catch(() => null);
+    for (const id of MAP_IDS) if (id !== this.mapId) this.env.MAP_ROOM.get(this.env.MAP_ROOM.idFromName(id + ':s'), { locationHint: 'sam' }).fetch(new Request('https://room/news', { method: 'POST', body: JSON.stringify({ m: `⚜ Invasão Dourada começou em ${this.map.name} (10 minutos)!` }) })).catch(() => null);
   }
   /** Entrega um item criado pelo admin (com raridade, melhoria e opções). false se não couber na bolsa. */
   private adminGive(p: Player, it: { key: string; qty: number; rarity: number; plus: number; opts: string[] }, note?: string) {
