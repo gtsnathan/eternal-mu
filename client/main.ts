@@ -961,7 +961,7 @@ function frame(ts: number) {
   if (!running) return; requestAnimationFrame(frame);
   const dt = Math.min(.1, (ts - (lastFrame || ts)) / 1000); lastFrame = ts; if (!map) return;
   if (gfxAuto) autoFps(dt, ts);
-  const renderT = ts - 85;
+  const renderT = ts - Math.max(85, Math.min(260, rtt * 0.6 + 70));
   for (const e of ents.values()) {
     const px = e.x, py = e.y; const s = e.snaps;
     if (e.id === you && pred && s.length) {
