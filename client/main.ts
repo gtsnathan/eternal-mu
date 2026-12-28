@@ -871,19 +871,22 @@ canvas.addEventListener('pointerdown', e => {
   autoAt = performance.now() + 1500; target = 0; pendingNpc = null; marker = { x: wx, y: wy, t: 0 }; closeWin('shop'); send({ t: 'g', x: wx, y: wy }); startPred(wx, wy);
   if (e.pointerType === 'mouse') { holding = true; holdAt = performance.now() + 250; } // segurar: segue o cursor
 });
-// Qualidade: 2 alto (densidade da tela e bloom), 1 médio, 0 baixo. Em Auto, reduz sozinho se o FPS cair.
-let RS = 1, quality = 2, gfxAuto = true, gfxHold = 0, frameAcc = 0, frameN = 0;
+// Qualidade: 3 Ultra, 2 Alta, 1 Média, 0 Baixa. Em Auto o jogo mira 60 FPS (0.66): primeiro baixa a resolução 3D aos poucos,
+// depois a qualidade; quando sobra folga, volta a subir. Celular e aparelho com pouca memória começam na Média.
+const weakDev = matchMedia('(pointer: coarse)').matches || ((navigator as any).deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency ?? 8) <= 4;
+let RS = 1, quality = weakDev ? 1 : 2, gfxAuto = true, gfxHold = 0, frameAcc = 0, frameN = 0, dyn = 1, slowN = 0, fastFor = 0, upLock = 0, lastUp = 0;
+const autoTop = weakDev ? 2 : 3;
 try { const v = localStorage.getItem('em_gfx'); if (v !== null && v !== 'auto') { quality = +v; gfxAuto = false; } } catch { /* sem armazenamento */ }
 gfx.hd = quality > 0;
 function resize() {
   // Desenha na resolução real da tela (antes ficava em 1× ou 2×, e o navegador esticava a imagem).
   const cssW = innerWidth, cssH = innerHeight, dpr = devicePixelRatio || 1, cap = [1, 2, 2, 3][quality];
-  let rs = Math.max(1, Math.min(dpr, cap)); const maxPx = quality >= 2 ? 4.2e6 : 2.6e6; if (cssW * cssH * rs * rs > maxPx) rs = Math.max(1, Math.sqrt(maxPx / (cssW * cssH)));
+  let rs = Math.max(1, Math.min(dpr, cap)); const maxPx = quality >= 2 ? 4.2e6 : quality ? 2.2e6 : 1.4e6; if (cssW * cssH * rs * rs > maxPx) rs = Math.max(1, Math.sqrt(maxPx / (cssW * cssH)));
   canvas.width = Math.round(cssW * rs); canvas.height = Math.round(cssH * rs);
   const base = Math.max(1, Math.round(Math.min(cssW / (22 * 32), cssH / (13 * 32)))); // mesmo campo de visão de antes
   Z = Math.max(1, Math.round(base * rs)); // zoom inteiro: cada pixel da arte ocupa um número exato de pixels da tela
   gfx.n = Z % 3 === 0 ? 3 : 2; // o chão é refeito sozinho quando isso muda (ver chunk())
-  RS = rs; R3.glSize(cssW, cssH, Math.min(dpr, 1) * .75 + (quality ? Math.min(dpr, [1, 1, 1.5, 2][quality]) - Math.min(dpr, 1) * .75 : 0), quality);
+  RS = rs; R3.glSize(cssW, cssH, Math.max(.4, (Math.min(dpr, 1) * .75 + (quality ? Math.min(dpr, [1, 1, 1.5, 2][quality]) - Math.min(dpr, 1) * .75 : 0)) * dyn), quality);
 }
 const QNAME = ['Baixa', 'Média', 'Alta', 'Ultra'];
 /** Cartão com a arte do cenário (Canva) ao entrar num mapa: aparece e some sozinho. */
@@ -895,7 +898,7 @@ function mapCard(m: GameMap) {
 }
 onArts(() => { if (running) { drawPortrait(); renderInv(); } });
 function applyGfx() { gfx.hd = quality > 0; resize(); chunks.clear(); labels.clear(); $('#gfx').textContent = gfxAuto ? `Gráf: Auto (${QNAME[quality]})` : `Gráf: ${QNAME[quality]}`; }
-$('#gfx').onclick = () => { if (gfxAuto) { gfxAuto = false; quality = 3; } else if (quality > 0) quality--; else { gfxAuto = true; quality = 2; } try { localStorage.setItem('em_gfx', gfxAuto ? 'auto' : String(quality)); } catch { /* */ } gfxHold = performance.now() + 4000; applyGfx(); };
+$('#gfx').onclick = () => { dyn = 1; if (gfxAuto) { gfxAuto = false; quality = 3; } else if (quality > 0) quality--; else { gfxAuto = true; quality = weakDev ? 1 : 2; } try { localStorage.setItem('em_gfx', gfxAuto ? 'auto' : String(quality)); } catch { /* */ } gfxHold = performance.now() + 4000; applyGfx(); };
 addEventListener('resize', resize); resize(); requestAnimationFrame(menuFrame);
 canvas.addEventListener('wheel', e => { if (!running) return; e.preventDefault(); R3.setZoom(R3.getZoom() * (1 + Math.sign(e.deltaY) * .08)); }, { passive: false });
 // pinça com dois dedos aproxima e afasta a câmera (o segundo dedo não vira clique de andar/atacar)
@@ -940,10 +943,24 @@ function bakeChunk(m: GameMap, cx: number, cy: number): Cv {
   for (let r = Math.max(0, y0 - 4); r < Math.min(m.h, y0 + CH + 2); r++) for (const o of objRows[r]) if (o.x + o.w >= x0 - 2 && o.x <= x0 + CH + 2) objShadow(x, o);
   return c;
 }
+/** Mira 60 FPS: mede meio segundo de quadros; se ficou lento, baixa a resolução 3D (até 55%) e depois a qualidade.
+ *  Com folga por 8 s, sobe de volta (resolução primeiro). Uma subida que logo deu lentidão trava novas subidas por 1 minuto. */
+function autoFps(dt: number, ts: number) {
+  if (document.hidden || dt <= 0) return; frameAcc += dt; if (++frameN < 30) return;
+  const fps = frameN / frameAcc; frameAcc = 0; frameN = 0; if (ts < gfxHold) return;
+  if (fps < 56) { fastFor = 0; if (++slowN < 2 && fps > 45) return; slowN = 0;
+    if (ts - lastUp < 6000) upLock = ts + 60000;
+    if (dyn > .56) { dyn = Math.max(.55, dyn - (fps < 40 ? .2 : .1)); resize(); gfxHold = ts + 700; }
+    else if (quality > 0) { quality--; dyn = .85; gfxHold = ts + 2500; applyGfx(); }
+    return; }
+  slowN = 0; if (fps < 58.5) { fastFor = 0; return; }
+  fastFor += 1; if (fastFor < 16 || ts < upLock) return; fastFor = 0; lastUp = ts;
+  if (dyn < 1) { dyn = Math.min(1, dyn + .1); resize(); } else if (quality < autoTop) { quality++; dyn = .8; gfxHold = ts + 2500; applyGfx(); }
+}
 function frame(ts: number) {
   if (!running) return; requestAnimationFrame(frame);
   const dt = Math.min(.1, (ts - (lastFrame || ts)) / 1000); lastFrame = ts; if (!map) return;
-  if (gfxAuto && quality > 1) { frameAcc += dt; if (++frameN >= 90) { const avg = frameAcc / 90; frameAcc = 0; frameN = 0; if (avg > 1 / 40 && ts > gfxHold) { quality--; gfxHold = ts + 3000; applyGfx(); return; } } }
+  if (gfxAuto) autoFps(dt, ts);
   const renderT = ts - 85;
   for (const e of ents.values()) {
     const px = e.x, py = e.y; const s = e.snaps;
@@ -973,7 +990,7 @@ function frame(ts: number) {
   }
   const W = canvas.width, H = canvas.height, sh = ts < shakeUntil ? shakeAmp * (shakeUntil - ts) / 160 / 32 : 0;
   if (chunkMap !== map.id) buildRows(map);
-  if (R3.mapId() !== map.id) { if (R3.mapId()) sfx('teleport'); mapCard(map); setScene(map.id, map.safe); R3.clearEnts(); const mm = map; R3.buildMap(mm, (cx, cy) => bakeChunk(mm, cx, cy), n => npcLooks[n.look]); }
+  if (R3.mapId() !== map.id) { if (R3.mapId()) sfx('teleport'); mapCard(map); setScene(map.id, map.safe); R3.clearEnts(); const mm = map; R3.buildMap(mm, (cx, cy) => bakeChunk(mm, cx, cy), n => npcLooks[n.look]); const fx = MAP_FX[mm.id] ?? AMB_EXTRA[mm.id]; R3.setAmbientFx(fx && (!mm.safe || AMB_EXTRA[mm.id]) ? fx.amb : null, fx?.c, fx?.n ?? 1); }
   R3.placeCam(camX, camY, (Math.random() - .5) * sh, (Math.random() - .5) * sh);
   if (a) {
     if (holdAtk && !target) { const w = toWorld(curX, curY), m = mobAt(w.x, w.y) ?? nearestMob(7); if (m) attack(m); }
@@ -1046,7 +1063,7 @@ function frame(ts: number) {
   }
   { const fx = MAP_FX[map.id]; if (fx && !map.safe) {
     if (fx.fog) { g.globalAlpha = .1; for (let i = 0; i < 4; i++) { const fxp = ((ts / (26000 + i * 7000) + i * .29) % 1.4 - .2) * W, fyp = H * (.2 + i * .22) + Math.sin(ts / 5000 + i) * H * .05; g.drawImage(glowSprite(fx.fog), fxp - W * .45, fyp - H * .2, W * .9, H * .4); } g.globalAlpha = 1; }
-    const n = Math.round(snow.length * Math.min(1, fx.n ?? 1)), sp = fx.n && fx.n > 1 ? fx.n : 1, glowy = fx.amb === 'fireflies' || fx.amb === 'void' || fx.amb === 'wisps' || fx.amb === 'motes';
+    const n = R3.ambient3D() ? 0 : Math.round(snow.length * Math.min(1, fx.n ?? 1)), sp = fx.n && fx.n > 1 ? fx.n : 1, glowy = fx.amb === 'fireflies' || fx.amb === 'void' || fx.amb === 'wisps' || fx.amb === 'motes';
     if (glowy) g.globalCompositeOperation = 'lighter';
     for (let k = 0; k < n; k++) {
       const f = snow[k], col = fx.c[k % fx.c.length]; let a = .35 + f.s * 8, sz = (f.s > .055 ? 3 : 2) * Z;
@@ -1162,6 +1179,8 @@ const GRADE: Record<string, [string, string, number]> = { valoria: ['#ffe9b0', '
 const FOG: Record<string, string> = { frostvale: '#dcebff', eldergrove: '#7fbf8a', ashen: '#3a3550', infernal: '#5a2418', dunas: '#f0d8a0' };
 /** Escuridão fixa dos mundos de alto nível (0 = dia, 1 = breu). */
 type Amb = 'snow' | 'ash' | 'embers' | 'fireflies' | 'sand' | 'motes' | 'void' | 'spores' | 'wisps';
+/** 0.66: cidades também ganham partículas 3D leves (poeira dourada em Valoria, areia em Solmira). */
+const AMB_EXTRA: Record<string, { amb: Amb; c: string[]; n?: number }> = { valoria: { amb: 'motes', c: ['#fff1c8', '#ffe08a'], n: .35 }, solmira: { amb: 'sand', c: ['#e9cf94', '#d8b46a'], n: .5 } };
 /** Clima e luz de cada mundo: partículas no ar, cor da noite, brilho de chão e neblina. */
 const MAP_FX: Record<string, { amb: Amb; c: string[]; n?: number; night?: [number, number, number]; glow?: [number, string, number, number, number][]; fog?: string }> = {
   frostvale: { amb: 'snow', c: ['#ffffff', '#dff2ff'] }, cume: { amb: 'snow', c: ['#ffffff', '#cfeeff'], n: 1.3 },
@@ -1188,7 +1207,7 @@ function atmosphere(W: number, H: number, ts: number, night: number) {
   if (quality === 0 || !map) return; g.setTransform(1, 0, 0, 1, 0, 0); const sm = g.imageSmoothingEnabled; g.imageSmoothingEnabled = true;
   const fog = FOG[map.id]; if (fog) { for (let i = 0; i < 6; i++) { const w = W * (.55 + i * .07), h = H * .3, x = ((ts * (.012 + i * .004) + i * W * .37) % (W + w)) - w, y = H * (.12 + i * .15) + Math.sin(ts / 4200 + i) * 22; g.globalAlpha = map.id === 'ashen' ? .34 : .16; g.drawImage(glowSprite(fog), x, y, w, h); } g.globalAlpha = 1; }
   if (RAYS.has(map.id) && night < .55) { const gr = g.createLinearGradient(0, 0, 0, H * .95); gr.addColorStop(0, '#fff3c855'); gr.addColorStop(1, '#fff3c800'); g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; for (let i = 0; i < 5; i++) { const x = W * (.04 + i * .23) + Math.sin(ts / 5000 + i * 2) * 30, w = W * (.05 + (i % 3) * .025), sl = H * .5; g.globalAlpha = (.2 + Math.sin(ts / 2300 + i * 1.7) * .08) * (1 - night * 1.6); g.beginPath(); g.moveTo(x, 0); g.lineTo(x + w, 0); g.lineTo(x + w - sl, H); g.lineTo(x - sl, H); g.fill(); } g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
-  const G = GRADE[map.id]; if (G && quality === 2) { const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, G[0]); gr.addColorStop(1, G[1]); g.globalCompositeOperation = 'soft-light'; g.globalAlpha = G[2]; g.fillStyle = gr; g.fillRect(0, 0, W, H); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
+  const G = GRADE[map.id]; if (G && quality === 2 && false) { /* 0.66: a cor de filme agora é feita na placa de vídeo (gfx.ts) */ const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, G[0]); gr.addColorStop(1, G[1]); g.globalCompositeOperation = 'soft-light'; g.globalAlpha = G[2]; g.fillStyle = gr; g.fillRect(0, 0, W, H); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
   g.imageSmoothingEnabled = sm; g.setTransform(Z, 0, 0, Z, camOX * Z, camOY * Z);
 }
 let camOX = 0, camOY = 0;

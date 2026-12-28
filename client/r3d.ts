@@ -11,6 +11,7 @@ import { T, trapUp, type GameMap, type Npc } from '../shared/world';
 import { ITEMS, SETS, WING_THEME, MOBS, RARITY, glowTier } from '../shared/data';
 import { tile, icon, mobSprites, petSprites, mobSize, glowSprite, setIconArt, type Look, type Cv } from './art';
 import * as MD from './models';
+import * as GX from './gfx';
 
 /** Inclinação da câmera (rad). Com ~54°, um corpo de altura h aparece ~0,73·h acima dos pés no chão,
  *  o mesmo deslocamento que o jogo 2D usava para clicar em monstros e jogadores. */
@@ -30,6 +31,10 @@ for (const l of [hemi, sun, youLight, ...pLights]) l.layers.enableAll();
 const mapG = new THREE.Group(), entG = new THREE.Group(), fxG = new THREE.Group();
 S.add(mapG, entG, fxG);
 let cssW = 1, cssH = 1, shadowsOn = false, zoom = 1, curMap: GameMap | null = null, qual = 2, composer: EffectComposer | null = null, bloom: UnrealBloomPass | null = null;
+let grade: GX.GradePass | null = null, ao: GX.SoftAO | null = null, envK = 0, curPr = 1, builtQ = -1;
+let beams: GX.Beam[] = [], mirror: GX.Mirror | null = null, field: THREE.Points | null = null, fieldReq: { amb: GX.Amb; cols: string[]; n: number } | null = null;
+let lastBuild: { m: GameMap; bake: (cx: number, cy: number) => Cv; npcLook: (n: Npc) => Look } | null = null;
+const prevT = new THREE.Vector3(), blurV = new THREE.Vector2(); let prevOk = false;
 export let glCanvas: HTMLCanvasElement | null = null;
 
 export function initGL(over: HTMLCanvasElement): boolean { MD.loadModels();
@@ -44,19 +49,40 @@ export function initGL(over: HTMLCanvasElement): boolean { MD.loadModels();
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04; sun.shadow.camera.layers.enable(1);
   iconQ = Object.keys(ITEMS).filter(k2 => ICON_KINDS.has(ITEMS[k2].kind)); return true;
 }
-/** Qualidade: 0 Baixa, 1 Média, 2 Alta, 3 Ultra. */
+/** Qualidade: 0 Baixa, 1 Média, 2 Alta, 3 Ultra.
+ *  Média: ruído no chão e partículas 3D. Alta: + normais, rugosidade, céu HDRI, sombras suaves, dispersão de luz, fachos de luz e cor de filme.
+ *  Ultra: + oclusão de ambiente, reflexo da água, brilho (bloom) e desfoque de movimento. */
 export function glSize(w: number, h: number, pr: number, quality: number) {
-  if (!R) return; cssW = w; cssH = h; R.setPixelRatio(pr); R.setSize(w, h, false);
+  if (!R) return; cssW = w; cssH = h; curPr = pr; R.setPixelRatio(pr); R.setSize(w, h, false);
   cam.aspect = w / h; cam.updateProjectionMatrix(); shadowsOn = quality >= 2; sun.castShadow = shadowsOn;
   const ms = quality >= 3 ? 2048 : 1024; if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); sun.shadow.map?.dispose(); (sun.shadow as any).map = null; }
-  R.shadowMap.type = quality >= 3 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-  pMat.uniforms.scale.value = h * pr / (2 * Math.tan(cam.fov * Math.PI / 360));
-  qual = quality; for (const g of glowSprites) g.s.visible = quality >= 1;
-  if (quality >= 3) {
-    if (!composer) { composer = new EffectComposer(R); composer.addPass(new LayeredPass()); bloom = new UnrealBloomPass(new THREE.Vector2(w, h), .38, .4, .94); composer.addPass(bloom); composer.addPass(new OutputPass()); }
+  // 6. sombras suaves: PCF com raio (borda macia) na Alta e mais larga no Ultra
+  R.shadowMap.type = THREE.PCFShadowMap; sun.shadow.radius = quality >= 3 ? 3.5 : 2.2;
+  pMat.uniforms.scale.value = h * pr / (2 * Math.tan(cam.fov * Math.PI / 360)); GX.pScale.value = pMat.uniforms.scale.value;
+  const tierChanged = qual !== quality; qual = quality; for (const g of glowSprites) g.s.visible = quality >= 1;
+  MD.setPbr(quality >= 2);
+  if (quality >= 2) {
+    if (!composer || tierChanged) {
+      composer?.dispose(); ao = null; bloom = null;
+      const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: quality >= 3 ? 4 : 2 });
+      composer = new EffectComposer(R, rt); composer.addPass(new LayeredPass());
+      if (quality >= 3) { ao = new GX.SoftAO(S, cam, w * pr, h * pr); composer.addPass(ao); bloom = new UnrealBloomPass(new THREE.Vector2(w, h), .38, .4, .94); composer.addPass(bloom); }
+      composer.addPass(new OutputPass()); grade = new GX.GradePass(); if (curMap) grade.setMap(curMap.id); composer.addPass(grade);
+    }
     composer.setPixelRatio(pr); composer.setSize(w, h);
-  } else if (composer) { composer.dispose(); composer = null; bloom = null; }
+  } else if (composer) { composer.dispose(); composer = null; bloom = null; ao = null; grade = null; }
+  if (tierChanged && lastBuild && builtQ !== quality) needRebuild = true;
 }
+let needRebuild = false;
+/** O jogo diz qual clima tem o mapa: vira partículas 3D a partir da Média. */
+export function setAmbientFx(amb: GX.Amb | null, cols: string[] = [], n = 1) { fieldReq = amb ? { amb, cols, n } : null; makeField(); }
+function makeField() {
+  if (field) { field.removeFromParent(); field.geometry.dispose(); (field.material as THREE.Material).dispose(); field = null; }
+  if (!fieldReq || qual < 1) return; const cnt = Math.round([0, 450, 1000, 1700][qual] * Math.min(1.4, fieldReq.n));
+  field = GX.ambientField(fieldReq.amb, fieldReq.amb === 'snow' ? ['#ffffff', '#c4d4ea', '#dfe8f4'] : fieldReq.cols, cnt); S.add(field); // neve meio azulada: aparece também sobre o chão branco
+}
+/** Ver se o clima já é desenhado em 3D (aí a camada 2D não repete). */
+export const ambient3D = () => !!field;
 export const quality = () => qual;
 /** Diagnóstico (console: EMU3D()): chamadas de desenho, triângulos, modelos. */
 export function stats() { return R ? { calls: R.info.render.calls, tris: R.info.render.triangles, geos: R.info.memory.geometries, tex: R.info.memory.textures, models: mdls.size, quality: qual, bloom: !!composer } : null; }
@@ -240,11 +266,17 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
   for (const d of disposables) d.dispose(); disposables.length = 0;
   for (const n of npcM) disposeMdl(n.m); npcM = []; npcBuilt = { m, npcLook, ver: MD.modelsVer };
   mapG.clear(); lights = []; glowSprites = []; waterMats = []; lavaTex = null; cloudTex = null; cloudPuffs = null; portalFx = []; trapSpikes = null; curMap = m;
-  const CH = 12, P = pal(m.id);
+  lastBuild = { m, bake, npcLook }; builtQ = qual; needRebuild = false; beams = []; mirror = null; prevOk = false;
+  const CH = 12, P = pal(m.id), GL0 = GX.groundLook(m.id), nTex = qual >= 2 ? GX.normalTex(/dunas|solmira/.test(m.id) ? 'ripple' : 'rough') : null;
+  // 5. céu HDRI da região (luz e reflexo do ambiente) e 12. cor de filme
+  envK = R ? GX.skyEnv(R, S, m.id, qual >= 2) : 0; grade?.setMap(m.id);
   // chão: a pixel art do jogo 2D vira a textura de cada bloco 12×12
   for (let cy = 0; cy * CH < m.h; cy++) for (let cx = 0; cx * CH < m.w; cx++) {
     const t = tex(bake(cx, cy), false); t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; disposables.push(t); // chão suavizado: sem os quadradinhos da pixel art de perto
     const mat = new THREE.MeshLambertMaterial({ map: t, alphaTest: 0.5 }); disposables.push(mat);
+    // 1. ruído procedural (Média+), 2. mapa de normais e 8. dispersão de luz na neve (Alta+)
+    if (nTex) { mat.normalMap = nTex; mat.normalScale.set(/dunas|solmira/.test(m.id) ? .9 : .55, /dunas|solmira/.test(m.id) ? .9 : .55); }
+    if (qual >= 1) GX.patchGround(mat, GL0, qual >= 2);
     const geo = new THREE.PlaneGeometry(CH, CH); geo.rotateX(-Math.PI / 2); disposables.push(geo);
     const pl = new THREE.Mesh(geo, mat); pl.position.set(cx * CH + CH / 2, 0, cy * CH + CH / 2); pl.receiveShadow = true; mapG.add(pl);
   }
@@ -267,14 +299,17 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
         im.count = k; mapG.add(im); disposables.push(pm, im); cloudPuffs = im; }
     } }
   for (const tt of [T.WATER, T.LAVA]) {
-    const pos: number[] = [], uv: number[] = [], y = tt === T.CLOUD ? -0.02 : -0.06;
+    const pos: number[] = [], uv: number[] = [], quads: number[] = [], y = tt === T.CLOUD ? -0.02 : -0.06;
     const L = tt === T.LAVA, U = .25; // lava (0.58.2): textura lisa que cobre 4x4 quadrados, sem repetir o desenho em cada quadrado
-    for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) if (m.tiles[j * m.w + i] === tt) { pos.push(i, y, j, i, y, j + 1, i + 1, y, j + 1, i, y, j, i + 1, y, j + 1, i + 1, y, j); if (L) uv.push(i * U, j * U, i * U, (j + 1) * U, (i + 1) * U, (j + 1) * U, i * U, j * U, (i + 1) * U, (j + 1) * U, (i + 1) * U, j * U); else uv.push(0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1); }
+    for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) if (m.tiles[j * m.w + i] === tt) { quads.push(i, j); pos.push(i, y, j, i, y, j + 1, i + 1, y, j + 1, i, y, j, i + 1, y, j + 1, i + 1, y, j); if (L) uv.push(i * U, j * U, i * U, (j + 1) * U, (i + 1) * U, (j + 1) * U, i * U, j * U, (i + 1) * U, (j + 1) * U, (i + 1) * U, j * U); else uv.push(0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1); }
     if (!pos.length) continue;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
     if (L) { const lt = lavaTexture(); lavaTex = lt; const mt = new THREE.MeshBasicMaterial({ map: lt }); disposables.push(g, mt, lt); const me = new THREE.Mesh(g, mt); mapG.add(me);
       for (let j = 0; j < m.h; j += 4) for (let i = 0; i < m.w; i += 4) if (m.tiles[j * m.w + i] === T.LAVA) lights.push({ x: i + .5, y: .4, z: j + .5, c: '#ff5a1c', r: 3.6, night: false }); continue; }
     const frames = [0, 1, 2, 3].map(f => tex(tile(tt, 0, f))); for (const f of frames) if (f.magFilter !== THREE.LinearFilter) { f.magFilter = THREE.LinearFilter; f.needsUpdate = true; }
+    // 7. reflexo planar: no Ultra a água vira espelho de verdade (meia resolução)
+    if (qual >= 3 && tt === T.WATER) { const mr = GX.waterMirror(quads, y, cssW * curPr * .5, cssH * curPr * .5); mr.u.tWater.value = frames[0]; mirror = mr; mapG.add(mr.mesh);
+      disposables.push(g, mr.mesh.geometry, { dispose: () => mr.mesh.dispose() }); waterMats.push({ m: { set map(t: THREE.Texture | null) { mr.u.tWater.value = t; }, get map() { return mr.u.tWater.value; } } as any, frames }); continue; }
     const mt = new THREE.MeshLambertMaterial({ map: frames[0] });
     disposables.push(g, mt); waterMats.push({ m: mt as any, frames });
     const me = new THREE.Mesh(g, mt); me.receiveShadow = true; mapG.add(me);
@@ -307,6 +342,12 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
     if (r.s.length) { const g = mergeGeometries(r.s); r.s.forEach(x => x.dispose()); disposables.push(g); const me = new THREE.Mesh(g, PROP); me.castShadow = me.receiveShadow = true; mapG.add(me); }
     if (r.g.length) { const g = mergeGeometries(r.g); r.g.forEach(x => x.dispose()); disposables.push(g); mapG.add(new THREE.Mesh(g, GLOWM)); }
   }
+  // 10. luz volumétrica: facho subindo dos portais e cone de luz descendo dos postes e tochas (Alta+)
+  if (qual >= 2) {
+    for (const p of m.portals) { const b = GX.volBeam(PORTAL_COL[portalTheme(p.to)][0], .55, 1.15, 6.5, .42); b.m.position.set(p.x, .05, p.y); mapG.add(b.m); beams.push(b); disposables.push(b.m.geometry, b.m.material as THREE.Material); }
+    let nb = 0; for (const l of lights) { if (nb >= 36 || l.y < 1.6 || l.r < 1.5 || l.c === '#ff5a1c') continue; nb++;
+      const b = GX.volBeam(l.c, .1, l.r * .55, l.y, .26, true); b.night = l.night; b.m.position.set(l.x, 0, l.z); mapG.add(b.m); beams.push(b); disposables.push(b.m.geometry, b.m.material as THREE.Material); }
+  }
   // brilhos das fontes de luz
   for (const l of lights) { const s = glow(l.c, l.r * 1.2); s.position.set(l.x, l.y, l.z); mapG.add(s); glowSprites.push({ s, base: l.night ? 0.55 : 0.7, night: l.night, ph: Math.random() * 6 }); }
   // armadilhas de espinhos
@@ -326,6 +367,7 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
     md.g.position.set(n.x, 0, n.y); mapG.add(md.g); npcM.push({ m: md, n });
     md.shadow.position.set(n.x, 0.02, n.y); mapG.add(md.shadow);
   }
+  makeField();
 }
 function glow(col: string, r: number) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(glowSprite(col)), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.7, fog: false }));
@@ -1841,8 +1883,12 @@ export function setAmbience(night: number, nightRGB: [number, number, number], f
   const fc = fog ? new THREE.Color(fog).lerp(C3.set('#0a0814'), .3 + night * .3) : new THREE.Color('#0a0814');
   if (!S.fog) S.fog = new THREE.Fog(fc, 30, 90); (S.fog as THREE.Fog).color.copy(fc); S.background = fc.clone().multiplyScalar(.5);
   (S.fog as THREE.Fog).near = lastD * (fogK < 1 ? .55 : 1.15) ; (S.fog as THREE.Fog).far = lastD * (fog ? 2.4 : 3.2) * fogK;
-  for (const g of glowSprites) (g.s.material as THREE.SpriteMaterial).opacity = g.night ? g.base * Math.min(1, .15 + night * 1.2) : g.base * (.8 + night * .4);
+  const gk = composer ? 1.45 : 1; // com pós-processamento o brilho somado passa pelo tone mapping e fica mais fraco
+  for (const g of glowSprites) (g.s.material as THREE.SpriteMaterial).opacity = Math.min(1, gk * (g.night ? g.base * Math.min(1, .15 + night * 1.2) : g.base * (.8 + night * .4)));
   curNight = night;
+  S.environmentIntensity = envK * (1 - night * .65) * bright;
+  for (const b of beams) b.u.uO.value = b.night ? b.base * Math.min(1, .08 + night * 1.3) : b.base * (.7 + night * .5);
+  if (mirror) mirror.u.uLight.value.copy(hemi.color).multiplyScalar(Math.min(1.1, hemi.intensity * .62));
 }
 let curNight = 0, lightAt = 0;
 /** Os modelos prontos chegaram depois do mapa: refaz só os NPCs. */
@@ -1853,6 +1899,12 @@ function rebuildNpcs() {
 }
 export function render(ts: number, youPos: { x: number; y: number } | null) {
   if (!R) return;
+  if (needRebuild && lastBuild) { const lb = lastBuild; clearEnts(); buildMap(lb.m, lb.bake, lb.npcLook); }
+  GX.uTime.value = ts / 1000;
+  if (field) (field.material as THREE.ShaderMaterial).uniforms.uCenter.value.set(camT.x, 0, camT.z);
+  // 11. desfoque de movimento: só quando a câmera anda bem mais rápido que a caminhada (investidas, teleporte curto)
+  if (grade) { blurV.set(0, 0); if (qual >= 3 && prevOk) { V.copy(prevT).project(cam); blurV.set(V.x * .5, V.y * .5); const L = blurV.length(); if (L < .006 || L > .5) blurV.set(0, 0); else if (L > .035) blurV.multiplyScalar(.035 / L); }
+    grade.mat.uniforms.uBlur.value.copy(blurV); prevT.set(camT.x, 0, camT.z); prevOk = true; }
   const f = Math.floor(ts / 260) % 4; for (const w of waterMats) if (w.m.map !== w.frames[f]) w.m.map = w.frames[f];
   if (iconQ.length || portQ.length) iconTick();
   if (lavaTex) lavaTex.offset.set(ts / 90000, Math.sin(ts / 7000) * .015 + ts / 140000);

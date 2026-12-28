@@ -1,4 +1,4 @@
-# Eternal MU · versão 0.65
+# Eternal MU · versão 0.66
 
 MMORPG em 3D (Three.js) com servidor autoritativo em Cloudflare Workers, Durable Objects (um por mapa) e D1.
 

@@ -3,6 +3,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { roughMetal } from './gfx';
+/** 3. mapa de rugosidade nos bonecos (Alta+, quando há céu HDRI para refletir). */
+let pbrOn = false;
+export function setPbr(on: boolean) { pbrOn = on; }
 
 export const MODEL_FILES = ['knight', 'barbarian', 'mage', 'rogue', 'rogue_hooded', 'skel_warrior', 'skel_mage', 'skel_minion', 'skel_rogue'];
 interface Rig { scene: THREE.Object3D; height: number; hat: string | null }
@@ -63,6 +67,7 @@ export function puppet(name: string, height: number, tint: string | null, hide: 
     const m = o as THREE.SkinnedMesh; if (!m.isMesh) return;
     if ((hide && hide.test(m.name)) || (noHat && m.name === r.hat)) { m.visible = false; return; }
     const mt = (m.material as THREE.MeshStandardMaterial).clone(); mt.roughness = Math.max(.55, mt.roughness ?? 1); mt.metalness = 0;
+    if (pbrOn && mt.map) { const rm = roughMetal(mt.map); if (rm) { mt.roughnessMap = rm; mt.metalnessMap = rm; mt.roughness = 1; mt.metalness = 1; } }
     if (tc) mt.color.copy(tc); if (swap && mt.map) mt.map = swapTex(mt.map, name, swap); mt.userData.swap = swap; m.material = mt; mats.push(mt); m.castShadow = true; m.frustumCulled = false;
   });
   const root = new THREE.Group(); root.add(sc);
