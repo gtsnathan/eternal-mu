@@ -42,3 +42,12 @@ Build GitHub aprovado (commit 79b3f28, run 52455979761). ZIP validado, 88 arquiv
 - /jogar: HTML e game.js carregaram. Ambiente de revisão remoto sem contexto WebGL, conforme erro explícito do Three.js. Não foi possível validar renderização, criação de personagem ou multiplayer do jogo completo; o teste de duas conexões do laboratório é separado.
 - Persistência de jogo: foi escolhido um Durable Object central com SQLite e transações síncronas, para preservar atomicidade de operações D1. Não usar o SQL Database de teste como o banco real do jogo. A latência/limites do banco central ainda exigem teste de carga.
 - Produção: Cloudflare e branch main permaneceram intocados. Sem upgrade contratado. O aplicativo GitHub da Azion permanece instalado, limitado ao repositório eternal-mu; a importação automática falhou, então o envio desta publicação foi manual.
+
+## Correção de autenticação — 29/12/2026
+
+- O usuário informou que não conseguia entrar após cadastrar sua conta. Contador público: 2 contas, 0 personagens; nenhuma conta foi removida ou alterada.
+- Teste local com o bundle real e SQLite: registro HTTP 200, login HTTP 200, cookie em_session com formato válido, consulta autenticada HTTP 200.
+- Versão de aplicação AF97EPYV: regra de request para /api/ na posição 1, Bypass Cache + Forward Cookies. Implantação A99MR5NT: sessão ainda falhou em teste público.
+- Versão de função AT97RAO4, implantação ADZG6Q89 com app AF97EPYV: normalização dos separadores de Cookie; resposta com Set-Cookie explícito via append, Secure, HttpOnly e SameSite mantidos, cache-control private, no-store. Sem tokens em URL ou web storage. O diagnóstico de transporte usa cookie fictício de 120 s e só retorna booleanos; não expõe valores reais.
+- Prova pública: cookie de teste no navegador=true e recebido no servidor=true; login da conta fictícia preexistente PASS, painel mostrou Olá, azion_teste, opção Sair e personagem vazio. Cookie real presente no servidor=true. Refresh da página manteve o painel autenticado. Contas preexistentes preservadas. Não foi isolado qual das duas mudanças de compatibilidade foi a causa exata da correção.
+- O teste de renderização e entrada no mundo ainda depende de navegador com WebGL; não afirmar que o multiplayer do jogo inteiro foi validado. Produção Cloudflare continua intocada.
