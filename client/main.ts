@@ -873,6 +873,8 @@ canvas.addEventListener('pointerdown', e => {
 });
 // Qualidade: 3 Ultra, 2 Alta, 1 Média, 0 Baixa. Em Auto o jogo mira 60 FPS (0.66): primeiro baixa a resolução 3D aos poucos,
 // depois a qualidade; quando sobra folga, volta a subir. Celular e aparelho com pouca memória começam na Média.
+// ?chuva=1 no endereço força a chuva (para ver o efeito sem esperar o ciclo de 12 minutos)
+try { const cv = new URLSearchParams(location.search).get('chuva'); if (cv !== null) R3.setRain(+cv || 0); } catch { /* sem endereço */ }
 const weakDev = matchMedia('(pointer: coarse)').matches || ((navigator as any).deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency ?? 8) <= 4;
 let RS = 1, quality = weakDev ? 1 : 2, gfxAuto = true, gfxHold = 0, frameAcc = 0, frameN = 0, dyn = 1, slowN = 0, fastFor = 0, upLock = 0, lastUp = 0;
 const autoTop = weakDev ? 2 : 3;

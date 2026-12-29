@@ -7,6 +7,10 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 
 /** Relógio comum dos shaders (segundos). */
 export const uTime = { value: 0 };
+/** 0 seco … 1 encharcado (chuva). Compartilhado pelo chão e pelas poças espelhadas. */
+export const uWet = { value: 0 };
+/** Cor do céu refletida nas poças quando não há espelho de verdade (Alta). */
+export const uSkyRefl = { value: new THREE.Color('#9ab8e0') };
 
 // ---------- 1. Ruído procedural + 8. dispersão de luz (neve e gelo acendem por dentro) ----------
 const NOISE_GLSL = /* glsl */`
@@ -25,17 +29,20 @@ export function groundLook(id: string): GroundLook {
 export function patchGround(mat: THREE.MeshLambertMaterial, gl: GroundLook, sss: boolean) {
   const u = { uNoiseK: { value: gl.noise }, uSSS: { value: sss ? gl.sss : new THREE.Color(0) }, uSpark: { value: sss ? gl.sparkle : 0 } };
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, u, { uTime });
+    Object.assign(sh.uniforms, u, { uTime, uWet, uSkyRefl });
     sh.vertexShader = 'varying vec3 vGfxW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGfxW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = 'varying vec3 vGfxW;\nuniform float uNoiseK, uSpark, uTime;\nuniform vec3 uSSS;\n' + NOISE_GLSL + sh.fragmentShader
+    sh.fragmentShader = 'varying vec3 vGfxW;\nuniform float uNoiseK, uSpark, uTime, uWet;\nuniform vec3 uSSS, uSkyRefl;\n' + NOISE_GLSL + sh.fragmentShader
       .replace('#include <map_fragment>', `#include <map_fragment>
         float gN = gfxFbm(vGfxW.xz * .55) * .65 + gfxFbm(vGfxW.xz * 2.7) * .35;
         diffuseColor.rgb *= 1.0 + (gN - .5) * uNoiseK;
-        float gLum = dot(diffuseColor.rgb, vec3(.299, .587, .114));`)
+        float gLum = dot(diffuseColor.rgb, vec3(.299, .587, .114));
+        float gPud = smoothstep(.52, .62, gfxFbm(vGfxW.xz * .22 + 11.0)) * uWet; // poças: mesmo desenho das poças espelhadas
+        diffuseColor.rgb *= 1.0 - .38 * uWet - .25 * gPud;                       // chão molhado escurece`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += uSSS * smoothstep(.45, .85, gLum) * (.55 + .45 * gN);
         float gS = gfxHash(floor(vGfxW.xz * 26.0)); float gTw = .5 + .5 * sin(uTime * 3.0 + gS * 40.0);
-        totalEmissiveRadiance += vec3(step(.992, gS) * gTw * uSpark * smoothstep(.5, .8, gLum));`);
+        totalEmissiveRadiance += vec3(step(.992, gS) * gTw * uSpark * smoothstep(.5, .8, gLum));
+        totalEmissiveRadiance += uSkyRefl * gPud * .22 * (.8 + .2 * sin(uTime * 2.0 + vGfxW.x * 3.0));`);
   };
   mat.customProgramCacheKey = () => 'gfxGround';
 }
@@ -239,4 +246,106 @@ export class GradePass extends Pass {
     this.mat.uniforms.tDiffuse.value = read.texture; r.setRenderTarget(this.renderToScreen ? null : write); r.render(this.sc, this.cam);
   }
   dispose() { this.mat.dispose(); this.quad.geometry.dispose(); }
+}
+
+// ---------- 7. Chuva: riscos caindo e respingos no chão ----------
+/** Riscos de chuva (cada gota é uma linha curta que cai em diagonal) que acompanham a câmera. */
+export function rainField(count: number): { lines: THREE.LineSegments; splash: THREE.Points; u: { uCenter: { value: THREE.Vector3 }; uAmt: { value: number } } } {
+  const box = new THREE.Vector3(36, 14, 36), base = new Float32Array(count * 6), tip = new Float32Array(count * 2);
+  for (let i = 0; i < count; i++) { const x = Math.random() * box.x, y = Math.random() * box.y, z = Math.random() * box.z; base.set([x, y, z, x, y, z], i * 6); tip[i * 2] = 0; tip[i * 2 + 1] = 1; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(base, 3)); g.setAttribute('tip', new THREE.BufferAttribute(tip, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+  const u = { uTime, uCenter: { value: new THREE.Vector3() }, uBox: { value: box }, uAmt: { value: 0 }, uScale: pScale };
+  const lines = new THREE.LineSegments(g, new THREE.ShaderMaterial({
+    uniforms: u, transparent: true, depthWrite: false,
+    vertexShader: `uniform float uTime, uAmt; uniform vec3 uCenter, uBox; attribute float tip; varying float vA;
+      void main(){ vec3 v = vec3(-1.6, -16.0, -.8); vec3 p = position; p.xz += v.xz * uTime; p.xz = mod(p.xz - uCenter.xz + uBox.xz * .5, uBox.xz) - uBox.xz * .5 + uCenter.xz;
+        p.y = mod(position.y + v.y * uTime, uBox.y); p += normalize(v) * tip * .55;
+        float cut = step(fract(position.x * 7.13 + position.z * 3.7), uAmt); vA = cut * (.25 + .35 * tip) * smoothstep(0.0, .3, p.y);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
+    fragmentShader: `varying float vA; void main(){ gl_FragColor = vec4(.78, .84, .95, vA); }`,
+  }));
+  lines.frustumCulled = false; lines.renderOrder = 4;
+  // respingos: anéis que abrem e somem no chão
+  const n2 = Math.round(count / 5), sp = new Float32Array(n2 * 3), ph = new Float32Array(n2);
+  for (let i = 0; i < n2; i++) { sp.set([Math.random() * box.x, .03, Math.random() * box.z], i * 3); ph[i] = Math.random(); }
+  const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.BufferAttribute(sp, 3)); g2.setAttribute('ph', new THREE.BufferAttribute(ph, 1)); g2.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+  const splash = new THREE.Points(g2, new THREE.ShaderMaterial({
+    uniforms: u, transparent: true, depthWrite: false,
+    vertexShader: `uniform float uTime, uAmt, uScale; uniform vec3 uCenter, uBox; attribute float ph; varying float vT, vA;
+      void main(){ float t = fract(uTime * 1.7 + ph); vT = t; vec3 p = position; float cyc = floor(uTime * 1.7 + ph);
+        p.xz += vec2(fract(cyc * .37) , fract(cyc * .71)) * uBox.xz; p.xz = mod(p.xz - uCenter.xz + uBox.xz * .5, uBox.xz) - uBox.xz * .5 + uCenter.xz;
+        vA = step(fract(ph * 13.1), uAmt) * (1.0 - t); vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = (.04 + t * .13) * uScale / -mv.z; }`,
+    fragmentShader: `varying float vT, vA; void main(){ float r = length(gl_PointCoord - .5) * 2.0; float ring = smoothstep(.65, .85, r) * (1.0 - smoothstep(.85, 1.0, r)); gl_FragColor = vec4(.85, .9, 1.0, ring * vA * .38); }`,
+  }));
+  splash.frustumCulled = false; splash.renderOrder = 4;
+  return { lines, splash, u };
+}
+
+// ---------- 6. Neblina volumétrica (camadas de névoa rente ao chão que se movem) ----------
+export function fogLayers(col: string): { g: THREE.Group; u: { uCenter: { value: THREE.Vector3 }; uDen: { value: number }; uCol: { value: THREE.Color } } } {
+  const u = { uTime, uCenter: { value: new THREE.Vector3() }, uDen: { value: 0 }, uCol: { value: new THREE.Color(col) } }, g = new THREE.Group();
+  const geo = new THREE.PlaneGeometry(70, 70, 1, 1); geo.rotateX(-Math.PI / 2);
+  [.18, .55, 1.0, 1.5].forEach((y, i) => {
+    const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      uniforms: { ...u, uY: { value: y }, uK: { value: i } }, transparent: true, depthWrite: false, fog: false,
+      vertexShader: `uniform vec3 uCenter; uniform float uY; varying vec3 vW; void main(){ vec3 p = position + vec3(uCenter.x, uY, uCenter.z); vW = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
+      fragmentShader: NOISE_GLSL + `uniform float uTime, uDen, uK; uniform vec3 uCenter, uCol; varying vec3 vW;
+        void main(){ vec2 q = vW.xz * (.09 + uK * .02) + vec2(uTime * (.025 + uK * .01), uTime * .013 * (uK - 1.5));
+          float n = gfxFbm(q) * .7 + gfxFbm(q * 2.3 + 5.0) * .3; float edge = 1.0 - smoothstep(18.0, 33.0, length(vW.xz - uCenter.xz));
+          float a = smoothstep(.38, .8, n) * uDen * edge * (1.0 - uK * .18) * .34; gl_FragColor = vec4(uCol, a); }`,
+    }));
+    m.frustumCulled = false; m.renderOrder = 1; g.add(m);
+  });
+  return { g, u };
+}
+
+// ---------- 8. Reflexo no chão molhado (poças que espelham luzes e prédios, Ultra) ----------
+const PUDDLE_SHADER = {
+  name: 'GfxPuddle',
+  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uWet: { value: 0 }, uTime: { value: 0 } },
+  vertexShader: `uniform mat4 textureMatrix; varying vec4 vRef; varying vec3 vW; void main(){ vRef = textureMatrix * vec4(position, 1.0); vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: NOISE_GLSL + `uniform sampler2D tDiffuse; uniform float uWet, uTime; varying vec4 vRef; varying vec3 vW;
+    void main(){ float pud = smoothstep(.52, .62, gfxFbm(vW.xz * .22 + 11.0)); float film = .22 + .78 * pud; // poça inteira espelha, o resto só um brilho de molhado
+      vec2 w = vec2(sin(vW.x * 6.0 + uTime * 4.0), cos(vW.z * 5.0 + uTime * 3.5)) * .004 * vRef.w;
+      vec3 refl = texture2DProj(tDiffuse, vec4(vRef.xy + w, vRef.zw)).rgb;
+      gl_FragColor = vec4(refl, film * uWet * .7); }`,
+};
+export function puddleMirror(w: number, h: number): { mesh: Reflector; u: { uWet: { value: number } } } {
+  const g = new THREE.PlaneGeometry(64, 64); const mesh = new Reflector(g, { textureWidth: Math.max(256, Math.round(w)), textureHeight: Math.max(256, Math.round(h)), shader: PUDDLE_SHADER, multisample: 0, clipBias: .002 });
+  mesh.rotation.x = -Math.PI / 2; mesh.position.y = .012; const mt = mesh.material as THREE.ShaderMaterial; mt.transparent = true; mt.depthWrite = false; mt.uniforms.uWet = uWet as any; mt.uniforms.uTime = uTime as any; mesh.renderOrder = 1;
+  return { mesh, u: mt.uniforms as any };
+}
+
+// ---------- 3. Capa com simulação de pano (Verlet) ----------
+export interface Cloth { mesh: THREE.Mesh; pts: Float32Array; old: Float32Array; cols: number; rows: number; rest: number; w: number; prev: THREE.Vector3; ok: boolean; seed: number }
+/** Capa de pano: grade de pontos presos nos ombros, com gravidade, vento e inércia do corpo. */
+export function makeCloth(col: string, w = .62, len = 1.0): Cloth {
+  const cols = 5, rows = 8, g = new THREE.PlaneGeometry(w, len, cols - 1, rows - 1);
+  // barra rasgada: a última fileira fica em zigue-zague
+  const mt = new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }); const mesh = new THREE.Mesh(g, mt); mesh.castShadow = true; mesh.frustumCulled = false;
+  const n = cols * rows; return { mesh, pts: new Float32Array(n * 3), old: new Float32Array(n * 3), cols, rows, rest: len / (rows - 1), w, prev: new THREE.Vector3(), ok: false, seed: Math.random() * 100 };
+}
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _r = new THREE.Vector3(), _f = new THREE.Vector3();
+/** Um passo da simulação. anchorL/anchorR: ombros (mundo); back: direção das costas (mundo, unitária). */
+export function stepCloth(c: Cloth, anchorL: THREE.Vector3, anchorR: THREE.Vector3, back: THREE.Vector3, dt: number, t: number, wind: number) {
+  const { cols, rows, pts, old, rest } = c; dt = Math.min(dt, 1 / 30);
+  if (!c.ok) { for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const k = (j * cols + i) * 3; _a.lerpVectors(anchorL, anchorR, i / (cols - 1)); _a.addScaledVector(back, .04).y -= j * rest; pts.set([_a.x, _a.y, _a.z], k); old.set([_a.x, _a.y, _a.z], k); } c.ok = true; }
+  const gx = Math.sin(t * 1.3 + c.seed) * wind, gz = Math.cos(t * .9 + c.seed) * wind;
+  for (let j = 1; j < rows; j++) for (let i = 0; i < cols; i++) { const k = (j * cols + i) * 3;
+    const flut = Math.sin(t * 6 + j * .9 + i * 1.7 + c.seed) * wind * .6;
+    for (let a = 0; a < 3; a++) { const cur = pts[k + a], v = (cur - old[k + a]) * .965; old[k + a] = cur; const acc = a === 1 ? -9.8 : a === 0 ? gx + back.x * (2.2 + flut) : gz + back.z * (2.2 + flut); pts[k + a] = cur + v + acc * dt * dt; } }
+  for (let it = 0; it < 4; it++) {
+    for (let i = 0; i < cols; i++) { const k = i * 3; _a.lerpVectors(anchorL, anchorR, i / (cols - 1)); pts[k] = _a.x; pts[k + 1] = _a.y; pts[k + 2] = _a.z; }
+    const link = (p: number, q: number, len: number) => { const a = p * 3, b = q * 3; const dx = pts[b] - pts[a], dy = pts[b + 1] - pts[a + 1], dz = pts[b + 2] - pts[a + 2], d = Math.hypot(dx, dy, dz) || 1e-6, f = (d - len) / d * .5, pinA = p < cols;
+      if (pinA) { pts[b] -= dx * f * 2; pts[b + 1] -= dy * f * 2; pts[b + 2] -= dz * f * 2; } else { pts[a] += dx * f; pts[a + 1] += dy * f; pts[a + 2] += dz * f; pts[b] -= dx * f; pts[b + 1] -= dy * f; pts[b + 2] -= dz * f; } };
+    const cw = c.w / (cols - 1);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const p = j * cols + i; if (i < cols - 1) link(p, p + 1, cw); if (j < rows - 1) link(p, p + cols, rest); }
+    // não atravessa o corpo: fica atrás do plano das costas
+    _r.lerpVectors(anchorL, anchorR, .5);
+    for (let j = 1; j < rows; j++) for (let i = 0; i < cols; i++) { const k = (j * cols + i) * 3; _f.set(pts[k] - _r.x, 0, pts[k + 2] - _r.z); const d = _f.dot(back), min = .06 + j * .012; if (d < min) { pts[k] += back.x * (min - d); pts[k + 2] += back.z * (min - d); }
+      if (pts[k + 1] < .03) pts[k + 1] = .03; }
+  }
+  const pos = c.mesh.geometry.attributes.position as THREE.BufferAttribute;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const k = (j * cols + i) * 3, vi = j * cols + i; pos.setXYZ(vi, pts[k], pts[k + 1], pts[k + 2]); }
+  pos.needsUpdate = true; c.mesh.geometry.computeVertexNormals(); c.mesh.geometry.computeBoundingSphere();
 }

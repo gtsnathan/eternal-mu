@@ -35,6 +35,23 @@ let grade: GX.GradePass | null = null, ao: GX.SoftAO | null = null, envK = 0, cu
 let beams: GX.Beam[] = [], mirror: GX.Mirror | null = null, field: THREE.Points | null = null, fieldReq: { amb: GX.Amb; cols: string[]; n: number } | null = null;
 let lastBuild: { m: GameMap; bake: (cx: number, cy: number) => Cv; npcLook: (n: Npc) => Look } | null = null;
 const prevT = new THREE.Vector3(), blurV = new THREE.Vector2(); let prevOk = false;
+// 0.67: clima. Chuva em ciclos de 12 min (igual para todos, pelo relógio), neblina rente ao chão, poças espelhadas.
+const RAIN_MAPS = new Set(['valoria', 'eldergrove', 'pantano', 'sombria', 'necropole', 'jardim']);
+const FOG_MAPS: Record<string, number> = { pantano: 1, sombria: .9, necropole: 1, ashen: .7, abismo: .8, eldergrove: .55 };
+let rainFx: ReturnType<typeof GX.rainField> | null = null, fogFx: ReturnType<typeof GX.fogLayers> | null = null, puddle: ReturnType<typeof GX.puddleMirror> | null = null;
+let rainAmt = 0, lastTs = 0, windK = .7, forceRain: number | null = null;
+/** Quanto está chovendo agora (0..1) no mapa: sorteio por bloco de 12 minutos, com começo e fim suaves. */
+function rainTarget(id: string, now: number) {
+  if (forceRain !== null) return forceRain; if (!RAIN_MAPS.has(id)) return 0;
+  const L = 12 * 60000, slot = Math.floor(now / L), t = (now % L) / L; let h = slot * 2654435761 >>> 0; for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  if (h % 100 >= 38) return 0; const sm = (a: number, b: number, x: number) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+  return sm(0, .07, t) * (1 - sm(.9, 1, t));
+}
+/** Para testar: força a chuva (0..1) ou volta ao ciclo normal (null). */
+export function setRain(v: number | null) { forceRain = v; }
+export const raining = () => rainAmt;
+// 5. janelas e lampiões: escuras de dia, acesas à noite (mapa emissivo)
+const WINM = new THREE.MeshBasicMaterial({ vertexColors: true }); let winOut: GL | null = null;
 export let glCanvas: HTMLCanvasElement | null = null;
 
 export function initGL(over: HTMLCanvasElement): boolean { MD.loadModels();
@@ -332,16 +349,22 @@ export function buildMap(m: GameMap, bake: (cx: number, cy: number) => Cv, npcLo
     }
   }
   // objetos do mapa, todos juntos por região (poucas chamadas de desenho)
-  const regions = new Map<string, { s: GL; g: GL }>();
+  const regions = new Map<string, { s: GL; g: GL; w: GL }>();
   for (const o of m.objs) {
-    const k = `${Math.floor(o.x / 16)},${Math.floor(o.y / 16)}`; let r = regions.get(k); if (!r) regions.set(k, r = { s: [], g: [] });
-    prop(o, P, r.s, r.g, m.id);
+    const k = `${Math.floor(o.x / 16)},${Math.floor(o.y / 16)}`; let r = regions.get(k); if (!r) regions.set(k, r = { s: [], g: [], w: [] });
+    winOut = r.w; prop(o, P, r.s, r.g, m.id); winOut = null;
   }
-  for (const p of m.portals) { const k = `${Math.floor(p.x / 16)},${Math.floor(p.y / 16)}`; let r = regions.get(k); if (!r) regions.set(k, r = { s: [], g: [] }); portal(p.x, p.y, P, r.s, r.g, p.to); }
+  for (const p of m.portals) { const k = `${Math.floor(p.x / 16)},${Math.floor(p.y / 16)}`; let r = regions.get(k); if (!r) regions.set(k, r = { s: [], g: [], w: [] }); portal(p.x, p.y, P, r.s, r.g, p.to); }
   for (const r of regions.values()) {
     if (r.s.length) { const g = mergeGeometries(r.s); r.s.forEach(x => x.dispose()); disposables.push(g); const me = new THREE.Mesh(g, PROP); me.castShadow = me.receiveShadow = true; mapG.add(me); }
     if (r.g.length) { const g = mergeGeometries(r.g); r.g.forEach(x => x.dispose()); disposables.push(g); mapG.add(new THREE.Mesh(g, GLOWM)); }
+    if (r.w.length) { const g = mergeGeometries(r.w); r.w.forEach(x => x.dispose()); disposables.push(g); mapG.add(new THREE.Mesh(g, WINM)); }
   }
+  // 7. chuva (Média+), 6. neblina volumétrica (Alta+), 8. poças espelhadas (Ultra)
+  rainFx = fogFx = puddle = null; windK = /frost|cume|dunas|solmira/.test(m.id) ? 1.3 : .7;
+  if (qual >= 1 && RAIN_MAPS.has(m.id)) { rainFx = GX.rainField([0, 900, 1800, 2800][qual]); mapG.add(rainFx.lines, rainFx.splash); disposables.push(rainFx.lines.geometry, rainFx.lines.material as THREE.Material, rainFx.splash.geometry, rainFx.splash.material as THREE.Material); }
+  if (qual >= 2 && (FOG_MAPS[m.id] || RAIN_MAPS.has(m.id))) { fogFx = GX.fogLayers('#b8c4d0'); mapG.add(fogFx.g); fogFx.g.children.forEach(c => disposables.push((c as THREE.Mesh).material as THREE.Material)); disposables.push((fogFx.g.children[0] as THREE.Mesh).geometry); }
+  if (qual >= 3 && RAIN_MAPS.has(m.id)) { const pd = GX.puddleMirror(cssW * curPr * .5, cssH * curPr * .5); puddle = pd; mapG.add(pd.mesh); disposables.push(pd.mesh.geometry, { dispose: () => pd.mesh.dispose() }); }
   // 10. luz volumétrica: facho subindo dos portais e cone de luz descendo dos postes e tochas (Alta+)
   if (qual >= 2) {
     for (const p of m.portals) { const b = GX.volBeam(PORTAL_COL[portalTheme(p.to)][0], .55, 1.15, 6.5, .42); b.m.position.set(p.x, .05, p.y); mapG.add(b.m); beams.push(b); disposables.push(b.m.geometry, b.m.material as THREE.Material); }
@@ -402,7 +425,7 @@ function prop(o: GameMap['objs'][number], P: Pal, s: GL, g: GL, id: string) {
         if (w >= 4) { put(s, CYL12, wall, cx - w / 4, H + .3, cz - .2, .62, .5, .62); put(s, HALF, roof, cx - w / 4, H + .55, cz - .2, .64, .6, .64); put(s, CONE, '#d9a640', cx - w / 4, H + 1.25, cz - .2, .05, .3, .05); }
         put(s, BOX, '#4a3020', cx, .55, fz + .02, .6, 1.1, .06); put(s, HALF, '#4a3020', cx, 1.1, fz + .02, .3, .25, .03, Math.PI / 2); put(s, RBOX, wd, cx, 1.2, fz + .05, .9, 1.35, .05);
         put(s, BOX, roof, cx, 1.62, fz + .45, 1.3, .05, .8, .35); for (const sx of [-1, 1]) put(s, CYL, '#6a4a2a', cx + sx * .6, .85, fz + .8, .03, 1.6, .03);
-        for (const wx of [-w / 2 + .55, w / 2 - .55]) { put(g, BOX, '#ffcf7a', cx + wx, 1.2, fz + .01, .3, .34, .04); put(s, HALF, wd, cx + wx, 1.37, fz + .02, .17, .12, .03, Math.PI / 2); lights.push({ x: cx + wx, y: 1.2, z: fz + .2, c: '#ffc66a', r: 1.6, night: true }); }
+        for (const wx of [-w / 2 + .55, w / 2 - .55]) { put(winOut ?? g, BOX, '#ffcf7a', cx + wx, 1.2, fz + .01, .3, .34, .04); put(s, HALF, wd, cx + wx, 1.37, fz + .02, .17, .12, .03, Math.PI / 2); lights.push({ x: cx + wx, y: 1.2, z: fz + .2, c: '#ffc66a', r: 1.6, night: true }); }
         for (const sx of [-1, 1]) { put(s, SPH, '#b5643a', cx + sx * (w / 2 - .25), .25, fz + .35, .17, .2, .17); put(s, TUFT, '#5a9a3a', cx + sx * (w / 2 - .25), .4, fz + .35, 1.2, 1.2, 1.2); }
         break; }
       // casa de enxaimel: base de pedra, vigas de madeira, telhado com telhas em fileiras, janelas com floreira, chaminé
@@ -415,18 +438,31 @@ function prop(o: GameMap['objs'][number], P: Pal, s: GL, g: GL, id: string) {
       put(s, CYL, shade(roof, -45), cx, H + r * 1.27, cz, .09, w + .55, .09, 0, 0, Math.PI / 2);
       put(s, BOX, '#4a3020', cx, .55, fz + .02, .6, 1.1, .06); put(s, BOX, tb, cx, 1.14, fz + .04, .75, .1, .08); put(s, RBOX, shade(P.stone, -20), cx, .05, fz + .3, .9, .1, .4); put(s, SPH0, '#d9b24a', cx + .2, .55, fz + .07, .03, .03, .03);
       for (const wx of [-w / 2 + .6, w / 2 - .6]) {
-        put(g, BOX, '#ffcf7a', cx + wx, 1.3, fz + .01, .38, .36, .04); put(s, BOX, tb, cx + wx, 1.3, fz + .03, .46, .05, .05); put(s, BOX, tb, cx + wx, 1.3, fz + .03, .05, .44, .05);
+        put(winOut ?? g, BOX, '#ffcf7a', cx + wx, 1.3, fz + .01, .38, .36, .04); put(s, BOX, tb, cx + wx, 1.3, fz + .03, .46, .05, .05); put(s, BOX, tb, cx + wx, 1.3, fz + .03, .05, .44, .05);
         for (const sx of [-1, 1]) put(s, BOX, shade(roof, 10), cx + wx + sx * .29, 1.3, fz + .04, .13, .44, .03);
         put(s, BOX, '#6a4a2a', cx + wx, 1.06, fz + .12, .5, .1, .16); for (let f = 0; f < 4; f++) put(s, FLOWER, ['#e0425a', '#f4e36b', '#f2a0c0', '#ffffff'][f], cx + wx - .18 + f * .12, 1.15, fz + .14, 1.2, 1.2, 1.2);
         lights.push({ x: cx + wx, y: 1.3, z: fz + .2, c: '#ffc66a', r: 1.6, night: true });
       }
+      // 1. geometria procedural: casa maior ganha água-furtada com janela e sacada com grade; laterais ganham janelas
+      const W = winOut ?? g;
+      for (const sx of [-1, 1]) { put(s, BOX, tb, cx + sx * (w / 2 - .08), 1.3, cz, .05, .44, .46); put(W, BOX, '#ffcf7a', cx + sx * (w / 2 - .07), 1.3, cz, .04, .34, .36); put(s, BOX, tb, cx + sx * (w / 2 - .06), 1.3, cz, .05, .05, .44); }
+      if (w >= 3.5) { const zf = cz + r * .6, dw = Math.min(1.05, w * .26), dxs = w >= 5 ? [-w / 4, w / 4] : [-w / 4];
+        for (const dx of dxs) { const x0 = cx + dx;
+          put(s, BOX, P.wall, x0, H + .62, cz + r * .38, dw, .7, r * .46); put(s, BOX, tb, x0, H + .98, zf + .01, dw + .06, .07, .08); for (const e of [-1, 1]) put(s, BOX, tb, x0 + e * dw / 2, H + .62, zf + .01, .07, .7, .08);
+          put(s, PRISM, shade(roof, -6), x0, H + 1.12, cz + r * .38, dw * .62, r * .5, .32, -Math.PI / 2, Math.PI / 2, Math.PI / 2);
+          put(W, BOX, '#ffcf7a', x0, H + .62, zf + .02, dw * .42, .34, .03); put(s, BOX, tb, x0, H + .62, zf + .04, .05, .38, .04);
+          put(s, BOX, shade(P.stone, -6), x0, H + .27, zf + .2, dw + .1, .06, .42); // sacada
+          for (let b = 0; b <= 5; b++) put(s, CYL, tb, x0 - dw / 2 + b * dw / 5, H + .42, zf + .39, .018, .26, .018);
+          put(s, BOX, tb, x0, H + .56, zf + .39, dw + .08, .04, .05); for (const e of [-1, 1]) put(s, BOX, tb, x0 + e * dw / 2, H + .56, zf + .2, .04, .04, .4);
+          if (P.snow) put(s, PRISM, '#f4f9ff', x0, H + 1.2, cz + r * .38, dw * .5, r * .52, .18, -Math.PI / 2, Math.PI / 2, Math.PI / 2);
+          lights.push({ x: x0, y: H + .62, z: zf + .25, c: '#ffc66a', r: 1.4, night: true }); } }
       put(s, RBOX, '#7a6a5a', cx + w / 2 - .6, H + r * .9, cz - .2, .34, .9, .34); put(s, BOX, '#4a4040', cx + w / 2 - .6, H + r * .9 + .48, cz - .2, .42, .08, .42);
       if (P.snow) { put(s, PRISM, '#f4f9ff', cx, H + r * .66, cz, r * .72, w + .54, r * .5, -Math.PI / 2, 0, Math.PI / 2); put(s, BOX, '#f4f9ff', cx + w / 2 - .6, H + r * .9 + .55, cz - .2, .42, .08, .42); }
       break; }
     case 'wall': put(s, BOX, P.stone, cx, .65, cz, 1, 1.3, .9); put(s, BOX, shade(P.stone, -24), cx, 1.36, cz, 1.04, .14, .96); break;
     case 'fountain': { const R0 = Math.min(o.w, o.h) / 2; put(s, CYL12, P.stone, cx, .28, cz, R0 * .92, .56, R0 * .92); put(g, CYL12, '#5ab0e8', cx, .5, cz, R0 * .78, .06, R0 * .78);
       put(s, CYL, shade(P.stone, -10), cx, .9, cz, .18, 1.1, .18); put(s, CYL12, P.stone, cx, 1.45, cz, .5, .16, .5); put(g, CYL12, '#9ad8ff', cx, 1.55, cz, .4, .05, .4); break; }
-    case 'lamp': put(s, CYL, '#3a3640', cx, 1.1, cz, .06, 2.2, .06); put(s, BOX, '#3a3640', cx, 2.25, cz, .32, .08, .32); put(g, BOX, '#ffe0a0', cx, 2.05, cz, .22, .3, .22);
+    case 'lamp': put(s, CYL, '#3a3640', cx, 1.1, cz, .06, 2.2, .06); put(s, BOX, '#3a3640', cx, 2.25, cz, .32, .08, .32); put(winOut ?? g, BOX, '#ffe0a0', cx, 2.05, cz, .22, .3, .22);
       lights.push({ x: cx, y: 2.05, z: cz, c: '#ffb45a', r: 3.2, night: true }); break;
     case 'stall': { const w = o.w, d = o.h, c1 = v ? '#3f6fb5' : '#c8402f';
       put(s, BOX, '#8a5a32', cx, .45, cz + .1, w - .4, .9, d - .7); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put(s, CYL, '#6b4a2b', cx + a * (w / 2 - .2), 1, cz + b * (d / 2 - .2), .05, 2, .05);
@@ -496,7 +532,7 @@ function portal(x: number, y: number, P: Pal, s: GL, g: GL, to = '') {
 interface Mdl {
   g: THREE.Group; body: THREE.Object3D; legs: THREE.Object3D[]; arms: THREE.Object3D[]; head: THREE.Object3D | null; wings: THREE.Object3D[];
   mats: THREE.MeshLambertMaterial[]; geos: THREE.BufferGeometry[]; shadow: THREE.Mesh; h: number; hover: number; quad?: boolean; float?: boolean;
-  smooth?: boolean; beastV2?: boolean; crawl?: boolean; mount?: Mdl; saddle?: number; segs?: THREE.Object3D[]; spin?: boolean; gold?: boolean; ring?: THREE.Mesh; sparks?: THREE.Sprite[]; pup?: MD.Puppet; atkT?: number; atkClip?: string; sig?: string; yaw?: number; lx?: number; lz?: number; die?: number; k?: string; pet?: Mdl; px?: number; pz?: number; spr?: THREE.Sprite; beam?: THREE.Mesh; glowC?: string | null; arch?: string; wb?: boolean; fly?: boolean; ghost?: boolean;
+  smooth?: boolean; beastV2?: boolean; crawl?: boolean; mount?: Mdl; saddle?: number; segs?: THREE.Object3D[]; spin?: boolean; gold?: boolean; ring?: THREE.Mesh; sparks?: THREE.Sprite[]; pup?: MD.Puppet; cloth?: GX.Cloth; atkT?: number; atkClip?: string; sig?: string; yaw?: number; lx?: number; lz?: number; die?: number; k?: string; pet?: Mdl; px?: number; pz?: number; spr?: THREE.Sprite; beam?: THREE.Mesh; glowC?: string | null; arch?: string; wb?: boolean; fly?: boolean; ghost?: boolean;
 }
 const SHADOW_T = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!, gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(.6, 'rgba(0,0,0,.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return t; })();
 const SHADOW_M = new THREE.MeshBasicMaterial({ map: SHADOW_T, transparent: true, depthWrite: false });
@@ -1332,6 +1368,7 @@ function bakeModel(md: Mdl) {
 }
 function disposeMdl(md: Mdl) {
   md.g.removeFromParent(); md.shadow.removeFromParent();
+  if (md.cloth) { md.cloth.mesh.removeFromParent(); md.cloth.mesh.geometry.dispose(); (md.cloth.mesh.material as THREE.Material).dispose(); }
   for (const m of md.mats) m.dispose(); for (const g of md.geos) if (!sharedGeo.has(g)) g.dispose();
   if (md.spr) (md.spr.material as THREE.Material).dispose(); if (md.beam) (md.beam.material as THREE.Material).dispose();
   if (md.pet) disposeMdl(md.pet); if (md.mount) disposeMdl(md.mount);
@@ -1672,6 +1709,16 @@ function puppetMob(key: string, h: number, gold: boolean): Mdl | null {
   if (key === 'boss' && p.head) { const hd = MD.attach(p, p.head)!; hd.scale.multiplyScalar(h / 1.9); hd.position.y += .2 / p.k; const fr = glowM(md, '#bff4ff'); for (let i = 0; i < 7; i++) { const a = (i - 3) * .3; mesh(md, CONE, fr, hd, Math.sin(a) * .2, .7 + (i % 2 ? 0 : .04), .05, .04, .2 + (i === 3 ? .1 : 0), .04, 0, 0, -a * .5); } }
   md.atkClip = ATK_OF[wt] ?? '1H_Melee_Attack_Chop'; return md;
 }
+const capeA = new THREE.Vector3(), capeB = new THREE.Vector3(), capeBk = new THREE.Vector3();
+/** Ombros e costas no espaço do mundo e um passo do pano. Teleporte ou troca de mapa: a capa recomeça pendurada. */
+function stepCape(md: Mdl, ts: number, dt: number, dead: boolean) {
+  const c = md.cloth!; c.mesh.visible = md.g.visible && !dead; if (!c.mesh.visible) { c.ok = false; return; }
+  md.g.updateWorldMatrix(true, true); const b = md.body, y = 1.34;
+  capeA.set(-.24, y, -.17); b.localToWorld(capeA); capeB.set(.24, y, -.17); b.localToWorld(capeB);
+  capeBk.set(0, 0, -1).applyQuaternion(md.g.quaternion).setY(0).normalize();
+  if (c.ok && capeA.distanceTo(c.prev) > 2.5) c.ok = false; c.prev.copy(capeA);
+  GX.stepCloth(c, capeA, capeB, capeBk, dt, ts / 1000, windK * (1 + rainAmt));
+}
 /** Anima os modelos prontos: parado, correndo, golpe (toca uma vez a cada ataque) e morte. */
 function animPuppet(md: Mdl, e: EntLike, ts: number, dt: number, moving: boolean, speed: number, dead: boolean) {
   const p = md.pup!;
@@ -1714,7 +1761,10 @@ function petModel(key: string): Mdl {
 }
 function build(e: EntLike, look: Look | null): Mdl { roundOn = true; try { return buildRaw(e, look); } finally { roundOn = false; } } // modelos novos em qualquer qualidade gráfica
 function buildRaw(e: EntLike, look: Look | null): Mdl {
-  if (e.k === 'p') { const md = puppetHero(look!) || hero(look!); if (e.info.wings) addWings(md, e.info.wings); bakeModel(md); if (e.info.pet && MOUNTS.has(e.info.pet) && md.pup) { const mt = mountModel(e.info.pet); md.mount = mt; md.g.add(mt.g); mt.shadow.visible = false; md.shadow.scale.set(1.4, 1, 1.8); md.body.position.y = mt.saddle! + (mt.segs ? mt.hover : 0); } else if (e.info.pet) { md.pet = petModel(e.info.pet); entG.add(md.pet.g); entG.add(md.pet.shadow); } return md; }
+  if (e.k === 'p') { const md = puppetHero(look!) || hero(look!); if (e.info.wings) addWings(md, e.info.wings); bakeModel(md);
+    // 3. capa de pano (Média+): Dark Warrior e Spell Knight sempre; outras classes quando vestem um set; asas tomam o lugar da capa
+    const capeC = look!.armorSet && look!.armor ? shade(SETS[look!.armorSet]?.color ?? look!.armor, -30) : look!.cls === 'dark_warrior' ? '#6e1820' : look!.cls === 'spell_knight' ? '#22306a' : null;
+    if (qual >= 1 && md.pup && !e.info.wings && capeC) { md.cloth = GX.makeCloth(capeC, .56, .95); S.add(md.cloth.mesh); } if (e.info.pet && MOUNTS.has(e.info.pet) && md.pup) { const mt = mountModel(e.info.pet); md.mount = mt; md.g.add(mt.g); mt.shadow.visible = false; md.shadow.scale.set(1.4, 1, 1.8); md.body.position.y = mt.saddle! + (mt.segs ? mt.hover : 0); } else if (e.info.pet) { md.pet = petModel(e.info.pet); entG.add(md.pet.g); entG.add(md.pet.shadow); } return md; }
   if (e.k === 'm') {
     const key = e.info.mob, sz = mobSize(key) / 32;
     const cols: [string, string, string] = e.info.g ? ['#d9a62a', '#a8761a', '#fff2a0'] : MOB_COLS[key] ?? sampleCols(key, mobSprites(key)[0][0]);
@@ -1782,6 +1832,7 @@ function animate(md: Mdl, e: EntLike, o: SyncOpts) {
       mt.segs.forEach((g, i) => { g.rotation.y = Math.sin(ts / sp - i * .55) * (moving ? .22 : .1); g.rotation.x = (g.userData.bx || 0) + Math.cos(ts / sp - i * .55) * .06; }); mt.legs.forEach((l, i) => { l.rotation.x = Math.sin(ts / (moving ? 120 : 500) + i * 1.6) * .5; }); if (mt.head) mt.head.rotation.y = -Math.sin(ts / sp) * .15; }
     else { mt.legs.forEach((l, i) => { l.rotation.x = moving ? Math.sin(ts / 75 + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI * .5 : 0)) * .7 : 0; }); const bob = moving ? Math.abs(Math.sin(ts / 75)) * .06 : Math.sin(ts / 700) * .01; mt.body.position.y = bob; md.body.position.y = mt.saddle! + bob; if (mt.head) mt.head.rotation.x = Math.sin(ts / 600) * .05; } if (!dead) animSoul(mt, e.id, ts, moving, ts < e.atkUntil); }
   else if (md.pup) { md.g.rotation.set(0, md.yaw ?? 0, 0); md.g.position.y = 0; animPuppet(md, e, ts, dt, moving, Math.hypot(vx, vz) / Math.max(dt, .001), dead); }
+  if (md.cloth) stepCape(md, ts, dt, dead);
   else if (md.crawl) { md.legs.forEach((l, i) => { const ph2 = ((i >> 1) + (i & 1)) % 2 ? Math.PI : 0; l.rotation.y = (l.userData.y0 ?? 0) + (moving ? Math.sin(ts / 70 + ph2) * .32 : Math.sin(ts / 600 + i) * .04); l.rotation.z = moving ? Math.max(0, Math.sin(ts / 70 + ph2 + 1.2)) * .25 * (i & 1 ? 1 : -1) : 0; }); md.body.position.y = moving ? Math.abs(Math.sin(ts / 70)) * .02 : 0; if (md.head) md.head.rotation.x = atk >= 0 ? -Math.sin(atk * Math.PI) * .5 : 0; md.body.position.z = atk >= 0 ? Math.sin(atk * Math.PI) * .25 : 0; }
   else if (md.quad) { md.legs.forEach((l, i) => { l.rotation.x = moving ? Math.sin(ts / 90 + (i % 2 ? Math.PI : 0) + (i > 1 ? Math.PI : 0)) * .6 : 0; }); if (md.head) md.head.rotation.x = atk >= 0 ? -Math.sin(atk * Math.PI) * .5 : 0; md.body.position.z = atk >= 0 ? Math.sin(atk * Math.PI) * .25 : 0; }
   else {
@@ -1876,6 +1927,8 @@ const MAP_LIGHT: Record<string, [string, string, string]> = {
   vazio: ['#e8d8ff', '#1a1430', '#c8a8ff'],
 };
 export function setAmbience(night: number, nightRGB: [number, number, number], fog: string | null, bright = 1, fogK = 1) {
+  bright *= 1 - rainAmt * .3; // céu fechado na chuva
+  WINM.color.setRGB(.42 + night * (composer ? 1.25 : .62), .4 + night * (composer ? 1.1 : .58), .48 + night * (composer ? .7 : .45));
   C2.setRGB(nightRGB[0] / 255, nightRGB[1] / 255, nightRGB[2] / 255, THREE.SRGBColorSpace);
   const ml = curMap ? MAP_LIGHT[curMap.id] : undefined;
   hemi.color.copy(ml ? C3.set(ml[0]) : DAY_SKY).lerp(C2, night); hemi.groundColor.set(ml ? ml[1] : '#4a4232').lerp(C3.set('#151325'), night);
@@ -1887,7 +1940,10 @@ export function setAmbience(night: number, nightRGB: [number, number, number], f
   for (const g of glowSprites) (g.s.material as THREE.SpriteMaterial).opacity = Math.min(1, gk * (g.night ? g.base * Math.min(1, .15 + night * 1.2) : g.base * (.8 + night * .4)));
   curNight = night;
   S.environmentIntensity = envK * (1 - night * .65) * bright;
-  for (const b of beams) b.u.uO.value = b.night ? b.base * Math.min(1, .08 + night * 1.3) : b.base * (.7 + night * .5);
+  const fd = fogFx ? fogFx.u.uDen.value : 0;
+  for (const b of beams) b.u.uO.value = (b.night ? b.base * Math.min(1, .08 + night * 1.3) : b.base * (.7 + night * .5)) * (1 + fd * .8); // o facho aparece mais cortando a neblina
+  if (fogFx) fogFx.u.uCol.value.copy((S.fog as THREE.Fog).color).lerp(C3.set('#c8d0dc'), .5 - night * .3);
+  GX.uSkyRefl.value.copy(hemi.color).multiplyScalar(.6 + night * .2);
   if (mirror) mirror.u.uLight.value.copy(hemi.color).multiplyScalar(Math.min(1.1, hemi.intensity * .62));
 }
 let curNight = 0, lightAt = 0;
@@ -1900,7 +1956,11 @@ function rebuildNpcs() {
 export function render(ts: number, youPos: { x: number; y: number } | null) {
   if (!R) return;
   if (needRebuild && lastBuild) { const lb = lastBuild; clearEnts(); buildMap(lb.m, lb.bake, lb.npcLook); }
-  GX.uTime.value = ts / 1000;
+  GX.uTime.value = ts / 1000; const wdt = Math.min(.1, Math.max(0, (ts - lastTs) / 1000)); lastTs = ts;
+  if (curMap) { const tg = rainTarget(curMap.id, Date.now()); rainAmt += (tg - rainAmt) * Math.min(1, wdt * .4); GX.uWet.value += ((rainAmt > .05 ? Math.min(1, rainAmt * 1.4) : 0) - GX.uWet.value) * Math.min(1, wdt * (rainAmt > GX.uWet.value ? .25 : .03)); }
+  if (rainFx) { rainFx.u.uCenter.value.set(camT.x, 0, camT.z); rainFx.u.uAmt.value = rainAmt; rainFx.lines.visible = rainFx.splash.visible = rainAmt > .01; }
+  if (fogFx) { fogFx.u.uCenter.value.set(camT.x, 0, camT.z); fogFx.u.uDen.value = Math.min(1.2, (curMap ? FOG_MAPS[curMap.id] ?? 0 : 0) + curNight * .35 * (RAIN_MAPS.has(curMap?.id ?? '') ? 1 : 0) + rainAmt * .6); fogFx.g.visible = fogFx.u.uDen.value > .02; }
+  if (puddle) { puddle.mesh.position.set(camT.x, .012, camT.z); puddle.mesh.visible = GX.uWet.value > .04; }
   if (field) (field.material as THREE.ShaderMaterial).uniforms.uCenter.value.set(camT.x, 0, camT.z);
   // 11. desfoque de movimento: só quando a câmera anda bem mais rápido que a caminhada (investidas, teleporte curto)
   if (grade) { blurV.set(0, 0); if (qual >= 3 && prevOk) { V.copy(prevT).project(cam); blurV.set(V.x * .5, V.y * .5); const L = blurV.length(); if (L < .006 || L > .5) blurV.set(0, 0); else if (L > .035) blurV.multiplyScalar(.035 / L); }
