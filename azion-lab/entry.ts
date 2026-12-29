@@ -4,6 +4,7 @@ import { DurableObject } from 'azion:durable_objects';
 import originalWorker, { MapRoom as OriginalRoom } from '../server/worker';
 import { initializeStorage, databaseRequest, adaptEnv } from './d1-adapter.mjs';
 import { staticRequest } from './static-assets.mjs';
+import { gameplayPerformancePage } from './performance-probe.mjs';
 import { normalizeCookieRequest, normalizeCookieResponse, sessionTransportProbe } from './session-compat.mjs';
 
 export class GameDatabase extends DurableObject {
@@ -26,6 +27,7 @@ export class MapRoom extends DurableObject {
 export default {
   async fetch(request: Request, env: any): Promise<Response> {
     const pathname=new URL(request.url).pathname;
+    if (pathname === '/api/azion-perf-probe') return gameplayPerformancePage();
     if (pathname === '/api/azion-session-probe') return sessionTransportProbe(request);
     if (pathname !== '/ws' && !pathname.startsWith('/api/')) return staticRequest(request);
     try { return await normalizeCookieResponse(request, await originalWorker.fetch(normalizeCookieRequest(request),adaptEnv(env) as Env)); }
