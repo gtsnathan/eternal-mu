@@ -19,3 +19,12 @@ Ambiente isolado Hobby: `eternal-mu-azion-lab`, URL https://eternal-mu-azion-lab
 Função de compatibilidade ID 117445: versão AFF82JFN (teste HTTP inicial), AAW9P92R (versão com tentativa de conexão). Aplicação ID 1798515704. Variável não secreta `EMU_AZION_PROBE_ROOM=durable-object:ProbeRoom` criada nos escopos da aplicação de laboratório e global. Endpoint /probe/room retornou TypeError ao tentar getByName; a configuração global foi criada depois e uma nova consulta ainda indicou roomBinding=false. Não tratar a presença da API como prova de multiplayer funcional.
 
 Próximos passos: verificar propagação de variável e escopo suportado, testar uma nova publicação, obter conexão de duas sessões e testar consistência/transações SQL no runtime; em seguida confirmar integração GitHub e adaptar a build e o backend na branch experimental. O ambiente atual não é uma cópia jogável, não há mudança na branch main nem no banco de produção Cloudflare.
+
+## Segunda etapa — testes após retomada
+
+- GitHub App instalado (somente `gtsnathan/eternal-mu`); callback Azion HTTP 400, importação automática ainda não concluída.
+- Binding do ProbeRoom: PASS após propagação; contador 1 → 2.
+- Duas conexões WebSocket: PASS na versão AW50CFTN após atualização; 2 abertas, 2 respostas, 0 erros, 2 upgrades aceitos.
+- SQLite do Durable Object: PASS na versão AJ51UNU1; `committed=true, rolledBack=true, returning=true, numbered=true, changes=true` (URL /probe/txn). Esse teste não ocorre no SQL Database externo.
+- Adaptador D1 proposto no laboratório: testes locais PASS em SQLite (10 migrações, 12 tabelas de jogo, integridade, operações first/all/run, meta.changes, rollback por restrição única, rota interna).
+- O jogo completo ainda não foi publicado. O workflow gera pacote de build; não faz deploy. Não houve transferência dos dados de produção nem alterações na branch main.

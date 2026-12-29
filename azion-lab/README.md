@@ -23,3 +23,18 @@ Esta branch mantém uma cópia do código do jogo para avaliar a Azion no plano 
 - https://www.azion.com/en/documentation/guides/application-development/functions-and-runtime/run-a-websocket-server-in-a-durable-object/
 
 Status: branch de laboratório, **não é uma versão jogável validada na Azion**.
+
+## Segunda etapa — alternativa transacional
+
+A integração foi instalada no GitHub exclusivamente para este repositório, porém o callback do Console retornou HTTP 400 (State: Invalid data provided in the request). A importação GitHub não está disponível para API v6 segundo [a documentação](https://assets.azion.com/en/documentation/fundamentals/first-deploy/). Usar CLI ou upload manual do pacote. Nenhuma ação automática desta branch publica no Cloudflare ou na Azion.
+
+O teste de WebSocket com duas sessões e o teste de transação SQL do Durable Object foram aprovados no laboratório. O adaptador experimental centraliza as tabelas de jogo em um Durable Object SQLite (não no SQL Database que recebeu as migrações iniciais), para preservar a semântica de `batch`. As 10 migrações são aplicadas apenas nesse objeto, com controle de migrações. Falhas de transação são propagadas ao backend. A API interna do banco nunca deve ser roteada na aplicação pública.
+
+- Binding não secreto a configurar no futuro: `EMU_AZION_GAME_DB=durable-object:GameDatabase`.
+- Binding não secreto a configurar no futuro: `EMU_AZION_MAP_ROOM=durable-object:MapRoom`.
+- `azion-lab/entry.ts`: adaptador de entrada separado da configuração Cloudflare.
+- `node azion-lab/adapter.test.mjs`: teste local com SQLite embutido no Node 24.
+- `npm ci && npm run build` e `npx --no-install esbuild azion-lab/entry.ts --bundle --format=esm --platform=browser --target=es2022 --external:azion:* --outfile=azion-lab/dist/backend.mjs`: empacota código sem publicar. O workflow Azion é apenas de build e artefato; não usa token da Azion ou Cloudflare.
+- Arquivos estáticos de `public/` deverão ser servidos por Object Storage; rotear somente `/api/*` e `/ws` à função, preservar rotas HTML e não cachear a API.
+
+A adaptação do jogo completo **ainda não passou por teste de ponta a ponta**. Antes da publicação jogável, validar migrações no objeto de jogo, login e sessões, inventário, ticks, duas conexões reais, transição de mapas e desempenho. O SQL centralizado pode ser um gargalo; medir limites do plano Hobby e latências. O banco D1 original continua intocado.

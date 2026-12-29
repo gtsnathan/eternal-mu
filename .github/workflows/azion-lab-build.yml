@@ -1,0 +1,30 @@
+name: Eternal MU - validar pacote Azion
+on:
+  push:
+    branches: [azion-test]
+    paths:
+      - 'azion-lab/**'
+      - '.github/workflows/azion-lab-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: node azion-lab/adapter.test.mjs
+      - run: npm run build
+      - run: npx --no-install esbuild azion-lab/entry.ts --bundle --format=esm --platform=browser --target=es2022 --external:azion:* --outfile=azion-lab/dist/backend.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eternal-mu-azion-test
+          retention-days: 1
+          path: |
+            azion-lab/dist/backend.mjs
+            public/
