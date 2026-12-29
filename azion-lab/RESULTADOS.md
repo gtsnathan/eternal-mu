@@ -32,3 +32,13 @@ Próximos passos: verificar propagação de variável e escopo suportado, testar
 ## Publicação manual
 
 Build GitHub aprovado (commit 79b3f28, run 52455979761). ZIP validado, 88 arquivos públicos (6,3 MB), backend 301 KB. Bucket `eternal-mu-azion-test-assets`: 88 objetos confirmados no Console. Função `eternal-mu-azion-game-test` compilada na Azion e bindings de jogo criados. Aplicação de teste ID 1798525723, versão A3EY9KTU, deployment em andamento no momento da anotação. Não foi alterada a produção Cloudflare.
+
+## Validação do ambiente publicado
+
+- Aplicação A3EY9KTU: deploy completo, ativo. Link: https://eternal-mu-azion-game-test.azion.run/ .
+- Página inicial v0.67.0 aberta com aviso de ambiente experimental; arquivos e status HTTP carregaram. A API de status consultou o banco e exibiu contadores.
+- Cadastro fictício: PASS; a conta persistiu após refresh (contas 0 → 1). Nenhum dado real foi importado.
+- Login: INCOMPLETO. A interface retornou ao formulário e a API /api/site/characters respondeu HTTP 401 em tentativas posteriores. É necessário investigar a transmissão/recepção do cookie HttpOnly de sessão; causa ainda não comprovada. Não substituir por tokens em URL ou armazenamento inseguro. Não ativar add-ons potencialmente pagos sem autorização.
+- /jogar: HTML e game.js carregaram. Ambiente de revisão remoto sem contexto WebGL, conforme erro explícito do Three.js. Não foi possível validar renderização, criação de personagem ou multiplayer do jogo completo; o teste de duas conexões do laboratório é separado.
+- Persistência de jogo: foi escolhido um Durable Object central com SQLite e transações síncronas, para preservar atomicidade de operações D1. Não usar o SQL Database de teste como o banco real do jogo. A latência/limites do banco central ainda exigem teste de carga.
+- Produção: Cloudflare e branch main permaneceram intocados. Sem upgrade contratado. O aplicativo GitHub da Azion permanece instalado, limitado ao repositório eternal-mu; a importação automática falhou, então o envio desta publicação foi manual.
