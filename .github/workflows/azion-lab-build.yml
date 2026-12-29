@@ -20,6 +20,7 @@ jobs:
       - run: npm ci
       - run: node azion-lab/adapter.test.mjs
       - run: npm run build
+      - run: node azion-lab/prepare-assets.mjs
       - run: npx --no-install esbuild azion-lab/entry.ts --bundle --format=esm --platform=browser --target=es2022 --external:azion:* --outfile=azion-lab/dist/backend.mjs
       - uses: actions/upload-artifact@v4
         with:
@@ -28,3 +29,4 @@ jobs:
           path: |
             azion-lab/dist/backend.mjs
             public/
+            azion-lab/dist/upload/

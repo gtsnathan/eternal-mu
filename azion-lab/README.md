@@ -38,3 +38,7 @@ O teste de WebSocket com duas sessões e o teste de transação SQL do Durable O
 - Arquivos estáticos de `public/` deverão ser servidos por Object Storage; rotear somente `/api/*` e `/ws` à função, preservar rotas HTML e não cachear a API.
 
 A adaptação do jogo completo **ainda não passou por teste de ponta a ponta**. Antes da publicação jogável, validar migrações no objeto de jogo, login e sessões, inventário, ticks, duas conexões reais, transição de mapas e desempenho. O SQL centralizado pode ser um gargalo; medir limites do plano Hobby e latências. O banco D1 original continua intocado.
+
+## Publicação manual de assets
+
+Bucket `eternal-mu-azion-test-assets`, acesso dos workloads somente leitura; os 88 objetos do build foram enviados em 29/12/2026. Os arquivos na raiz conservaram seus nomes; os arquivos de subpastas usam nomes determinísticos `asset__...`, enquanto `asset-manifest.mjs` preserva as URLs públicas. O roteador serve somente caminhos da lista permitida e adiciona aviso de ambiente experimental aos documentos HTML. O script `node azion-lab/prepare-assets.mjs` reproduz o pacote para uploads individuais; executar após build e antes de empacotar o backend. Não expor credenciais nem adicionar dados reais.

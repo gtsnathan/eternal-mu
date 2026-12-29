@@ -28,3 +28,7 @@ Próximos passos: verificar propagação de variável e escopo suportado, testar
 - SQLite do Durable Object: PASS na versão AJ51UNU1; `committed=true, rolledBack=true, returning=true, numbered=true, changes=true` (URL /probe/txn). Esse teste não ocorre no SQL Database externo.
 - Adaptador D1 proposto no laboratório: testes locais PASS em SQLite (10 migrações, 12 tabelas de jogo, integridade, operações first/all/run, meta.changes, rollback por restrição única, rota interna).
 - O jogo completo ainda não foi publicado. O workflow gera pacote de build; não faz deploy. Não houve transferência dos dados de produção nem alterações na branch main.
+
+## Publicação manual
+
+Build GitHub aprovado (commit 79b3f28, run 52455979761). ZIP validado, 88 arquivos públicos (6,3 MB), backend 301 KB. Bucket `eternal-mu-azion-test-assets`: 88 objetos confirmados no Console. Função `eternal-mu-azion-game-test` compilada na Azion e bindings de jogo criados. Aplicação de teste ID 1798525723, versão A3EY9KTU, deployment em andamento no momento da anotação. Não foi alterada a produção Cloudflare.

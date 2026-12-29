@@ -1,8 +1,9 @@
-// Experimental Azion entrypoint. Serve public/ separately using Object Storage.
+// Experimental Azion entrypoint, with allowlisted Object Storage assets.
 // Do not deploy with wrangler; this entry is intentionally isolated from Cloudflare.
 import { DurableObject } from 'azion:durable_objects';
 import originalWorker, { MapRoom as OriginalRoom } from '../server/worker';
 import { initializeStorage, databaseRequest, adaptEnv } from './d1-adapter.mjs';
+import { staticRequest } from './static-assets.mjs';
 
 export class GameDatabase extends DurableObject {
   private readonly storage: any;
@@ -24,7 +25,7 @@ export class MapRoom extends DurableObject {
 export default {
   async fetch(request: Request, env: any): Promise<Response> {
     const pathname=new URL(request.url).pathname;
-    if (pathname !== '/ws' && !pathname.startsWith('/api/')) return new Response('Not found',{status:404});
+    if (pathname !== '/ws' && !pathname.startsWith('/api/')) return staticRequest(request);
     try { return await originalWorker.fetch(request,adaptEnv(env) as Env); }
     catch (e) { console.error('Eternal MU test backend',e); return new Response(JSON.stringify({error:'Servidor experimental indisponível.'}), {status:503,headers:{'content-type':'application/json','cache-control':'no-store'}}); }
   }
