@@ -4,6 +4,7 @@ import { ARENAS, arenaFor } from '../shared/world';
 import { isStack, MOUNT_POWER, jewelChance, skillReach, selfArea, ARENA_TICKET_PRICE, PET_RECIPES, petText, GUILD_LVL, GUILD_GOLD, GUILD_MAX, GUILD_COLORS, GUILD_RANKS, GUILD_XP, GUILD_XP_MAX, fmtRes, MR_RESETS, MR_GOLD, MR_POINTS, WTYPE_NAME, MASTER_NODES, MASTER_NODE_MAX, JEWEL_PACKS, WING_RECIPES, EXC_TEXT, glowTier, JEWELS, canWield, CLASSES, classOf, CONFIG, fullSetOf, setCounts, SETS, SET_PIECES, HAIR_COLORS, HAIR_STYLES, ItemInst, ITEMS, itemStat, MOBS, RARITY, sellPrice, SHOPS, SLOTS, SLOT_NAMES } from '../shared/data';
 import { VERSION } from '../shared/version';
 import * as R3 from './r3d';
+import { SnapshotClock } from './net-smooth';
 import { sfx, step as stepSound, setScene, setAudio } from './sfx';
 import { skillIconEl } from './skillart';
 import { mapArt, classArt, onArts } from './arts';
@@ -73,7 +74,7 @@ function showCreate(ed?: any) {
 }
 
 // ---------- jogo ----------
-interface Ent { id: number; k: string; info: any; snaps: { t: number; x: number; y: number }[]; x: number; y: number; hp: number; dir: number; moving: boolean; anim: number; atkUntil: number; look?: Cv[][]; flash?: number; stepN?: number; px?: number; py?: number; pt?: number; pf?: number }
+interface Ent { id: number; k: string; info: any; snaps: { t: number; x: number; y: number; seq?: number }[]; x: number; y: number; hp: number; dir: number; moving: boolean; anim: number; atkUntil: number; look?: Cv[][]; flash?: number; stepN?: number; px?: number; py?: number; pt?: number; pf?: number }
 interface Me { quest?: { id: string; have: number } | null; hp: number; mp: number; maxHp: number; maxMp: number; xp: number; xpNext: number; level: number; points: number; str: number; agi: number; vit: number; ene: number; atk: number; def: number; gold: number; dead: boolean; loot: number; lootMs: number; resets: number; mr: number; ml: number; mxp: number; mxpNext: number; mpts: number; mtree: Record<string, number> }
 const canvas = $<HTMLCanvasElement>('#game'), g = canvas.getContext('2d')!; hdCtx(g);
 (window as any).EMU3D = () => R3.stats();
@@ -128,10 +129,12 @@ function connect(first = false) { if (!gfxInit) { gfxInit = true; applyGfx(); }
   };
 }
 function leave(msg = '') { R3.clearEnts(); document.body.classList.remove('ingame'); manualClose = true; running = false; clearInterval(pingTimer); ws?.close(); ws = null; $('#hud').style.display = 'none'; over(''); closeWins(); canvas.getContext('2d')!.clearRect(0, 0, canvas.width, canvas.height); lastFrame = 0; menuOn = true; requestAnimationFrame(menuFrame); ents.clear(); party = null; renderParty(); trade = null; renderTrade(); $('#invite').style.display = 'none'; $('#pmenu').style.display = 'none'; auto = false; $('#auto').style.borderColor = ''; showChars(msg); }
-function setConn(ok: boolean) { const c = $('#conn'); c.textContent = ok ? `● ${rtt} ms` : '● off'; c.style.color = !ok ? '#ff6b6b' : rtt < 120 ? '#79e08a' : rtt < 250 ? '#f0cf65' : '#ff9b5e'; }
+const snapshotClock = new SnapshotClock(); let fpsMeasured = 0, fpsFrames = 0, fpsSince = 0;
+function setConn(ok: boolean) { const c = $('#conn'), net = snapshotClock.metrics(); c.textContent = ok ? `● ${rtt} ms${fpsMeasured ? ` · ${fpsMeasured} FPS` : ''}` : '● off'; c.title = ok ? `Ping: ${rtt} ms · Jitter: ${net.jitter} ms · Intervalo do servidor: ${net.cadence} ms · Buffer: ${net.buffer} ms` : 'Sem conexão'; c.style.color = !ok ? '#ff6b6b' : rtt < 120 ? '#79e08a' : rtt < 250 ? '#f0cf65' : '#ff9b5e'; }
 function handle(m: any) {
   switch (m.t) {
     case 'w': {
+      snapshotClock.reset(); fpsFrames = 0; fpsSince = 0;
       for (const k of Object.keys(m.jc ?? {})) JEWELS[k].chance = m.jc[k]; send({ t: 'lo', on: autoLoot, mode: lootMode }); $('#arenabar').style.display = 'none'; you = m.you; myName = m.name; myCls = classOf(m.cls); loadSlots(); drawSkillBar(); myLook = { hc: m.hairColor, hs: m.hairStyle }; ents = new Map(); target = 0; pendingNpc = null; closeWin('shop'); parts = []; texts = []; rings = [];
       if (map?.id !== m.map) { map = getMap(m.map); bakeMini(); log(`— ${map.name} —`, 'sys'); }
       camX = m.x; camY = m.y; retries = 0; over(''); clearInterval(pingTimer); pingTimer = setInterval(() => send({ t: 'ping', c: performance.now() }), 3000) as unknown as number; send({ t: 'ping', c: performance.now() });
@@ -175,7 +178,7 @@ function note(s: string) {
 }
 function log(s: string, cls = '', html = false, ch = 'l') { if (cls === 'sys') return note(s); const l = $('#log'), d = document.createElement('div'); d.className = cls; d.dataset.ch = ch; if (chatTab !== 'all' && chatTab !== ch) { document.querySelector(`#chattabs [data-t="${ch}"]`)?.classList.add('unread'); document.querySelector('#chattabs [data-t="all"]')?.classList.remove('unread'); } if (html) d.innerHTML = s; else d.textContent = s; const atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 40; l.appendChild(d); while (l.children.length > 60) l.firstChild!.remove(); if (atEnd) l.scrollTop = l.scrollHeight; else document.getElementById('chatdown')?.classList.add('new'); }
 function snapshot(m: any) {
-  const t = performance.now(), seen = new Set<number>();
+  const stamp = snapshotClock.receive(performance.now(), m.st, m.seq, !!m.e.length), t = stamp.t, seen = new Set<number>();
   for (const n of m.n ?? []) {
     const old = ents.get(n.id);
     if (old) { old.info = n; old.look = undefined; } else ents.set(n.id, { id: n.id, k: n.k, info: n, snaps: [], x: 0, y: 0, hp: 100, dir: 0, moving: false, anim: 0, atkUntil: 0 });
@@ -183,8 +186,8 @@ function snapshot(m: any) {
   for (const [id, x, y, hp] of m.e) {
     seen.add(id); const e = ents.get(id); if (!e) continue;
     if (!e.snaps.length || Math.hypot(e.x - x, e.y - y) > 6) { e.x = x; e.y = y; e.snaps = []; if (id === you) pred = null; }
-    else if (m.d) { const last = e.snaps[e.snaps.length - 1]; if (t - last.t > 120) e.snaps.push({ t: t - 50, x: last.x, y: last.y }); } // ficou parado: recomeça o movimento a partir de agora
-    e.snaps.push({ t, x, y }); if (e.snaps.length > 8) e.snaps.shift(); e.hp = hp;
+    else if (m.d) { const last = e.snaps[e.snaps.length - 1], skip = stamp.seq !== undefined && last.seq !== undefined ? stamp.seq - last.seq > 3 : true; if (skip && t - last.t > 180) e.snaps.push({ t: t - 50, x: last.x, y: last.y }); } // só insere pausa em entidade realmente ociosa, não em um pacote atrasado
+    e.snaps.push({ t, x, y, seq: stamp.seq }); if (e.snaps.length > 20) e.snaps.shift(); e.hp = hp;
   }
   if (m.d) { for (const id of m.r ?? []) { ents.delete(id); if (id === target) target = 0; } } // modo econômico: só remove quem o servidor avisou
   else for (const id of ents.keys()) if (!seen.has(id)) { ents.delete(id); if (id === target) target = 0; }
@@ -963,7 +966,8 @@ function frame(ts: number) {
   if (!running) return; requestAnimationFrame(frame);
   const dt = Math.min(.1, (ts - (lastFrame || ts)) / 1000); lastFrame = ts; if (!map) return;
   if (gfxAuto) autoFps(dt, ts);
-  const renderT = ts - Math.max(85, Math.min(260, rtt * 0.6 + 70));
+  if (!fpsSince) fpsSince = ts; fpsFrames++; if (ts - fpsSince >= 1000) { fpsMeasured = Math.round(fpsFrames * 1000 / (ts - fpsSince)); fpsFrames = 0; fpsSince = ts; if (ws?.readyState === 1) setConn(true); }
+  const renderT = snapshotClock.renderTime(ts, rtt), simNow = snapshotClock.serverNow(ts);
   for (const e of ents.values()) {
     const px = e.x, py = e.y; const s = e.snaps;
     if (e.id === you && pred && s.length) {
@@ -975,7 +979,7 @@ function frame(ts: number) {
       if (err > 4 || me?.dead || (!active && (err < .3 || ts > pred.hold))) pred = null; else { const k = Math.min(1, dt * 30); e.x += (pred.x - e.x) * k; e.y += (pred.y - e.y) * k; }
     }
     if (e.id === you && pred) { /* previsão local ativa */ }
-    else if (e.id === you) { const l = s[s.length - 1], p0 = s[s.length - 2]; if (l) { let tx = l.x, ty = l.y; if (p0 && l.t > p0.t) { const age = Math.min(110, ts - l.t), span = l.t - p0.t; tx += (l.x - p0.x) / span * age; ty += (l.y - p0.y) / span * age; } const k = Math.min(1, dt * 22); e.x += (tx - e.x) * k; e.y += (ty - e.y) * k; } }
+    else if (e.id === you) { const l = s[s.length - 1], p0 = s[s.length - 2]; if (l) { let tx = l.x, ty = l.y; if (p0 && l.t > p0.t) { const age = Math.max(0, Math.min(110, simNow - l.t)), span = l.t - p0.t; tx += (l.x - p0.x) / span * age; ty += (l.y - p0.y) / span * age; } const k = Math.min(1, dt * 22); e.x += (tx - e.x) * k; e.y += (ty - e.y) * k; } }
     else if (s.length) { let a = s[0], b = s[s.length - 1]; for (let i = 0; i < s.length - 1; i++) if (s[i].t <= renderT && s[i + 1].t >= renderT) { a = s[i]; b = s[i + 1]; break; } const u = b.t > a.t ? Math.max(0, Math.min(1, (renderT - a.t) / (b.t - a.t))) : 1; if (renderT > s[s.length - 1].t) { e.x = b.x; e.y = b.y; } else { e.x = a.x + (b.x - a.x) * u; e.y = a.y + (b.y - a.y) * u; } }
     const dx = e.x - px, dy = e.y - py, mv = Math.hypot(dx, dy); e.moving = mv > .003;
     if (e.moving && e.k === 'p' && Math.floor(e.anim / 2) !== e.stepN) { e.stepN = Math.floor(e.anim / 2); if (e.id === you) stepSound(map.id); const tt = map.tiles[Math.floor(e.y) * map.w + Math.floor(e.x)]; if (tt === T.SNOW) { prints.push({ x: e.x + (e.stepN % 2 ? .12 : -.12), y: e.y, t: 0 }); if (prints.length > 140) prints.shift(); } else if (tt !== T.WATER) parts.push({ x: e.x, y: e.y + .1, vx: (Math.random() - .5) * .8, vy: -.5, life: 0, max: .35, c: tt === T.SAND ? '#e9cf94' : tt === T.DIRT ? '#b79a70' : '#d8d2c2', s: 2 }); }
