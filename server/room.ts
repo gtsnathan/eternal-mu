@@ -1416,8 +1416,8 @@ export class MapRoom {
       const ch: unknown[] = []; for (const it of e as [number, number, number, number][]) { const k = `${it[1]},${it[2]},${it[3]}`; if (p.lastE.get(it[0]) !== k) { p.lastE.set(it[0], k); ch.push(it); } }
       for (const id of gone) p.lastE.delete(id); for (const n of news as { id: number }[]) if (!ch.some(c => (c as number[])[0] === n.id)) { const it = (e as number[][]).find(x => x[0] === n.id); if (it) ch.push(it); }
       if (!ch.length && !gone.length && !fx.length && !news.length) { if (++p.idleSnaps < 20) return; } p.idleSnaps = 0;
-      const msg: Record<string, unknown> = { t: 's', d: 1, e: ch }; if (gone.length) msg.r = gone; if (news.length) msg.n = news; if (fx.length) msg.fx = fx; this.send(p, msg); return;
+      const msg: Record<string, unknown> = { t: 's', d: 1, e: ch, st: this.last, seq: this.tickN }; if (gone.length) msg.r = gone; if (news.length) msg.n = news; if (fx.length) msg.fx = fx; this.send(p, msg); return;
     }
-    this.send(p, fx.length || news.length ? { t: 's', e, n: news, fx } : { t: 's', e });
+    this.send(p, fx.length || news.length ? { t: 's', e, n: news, fx, st: this.last, seq: this.tickN } : { t: 's', e, st: this.last, seq: this.tickN });
   }
 }
